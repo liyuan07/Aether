@@ -298,3 +298,8 @@ Rust 缓存按可见视图 UUID 管理使用方；最后一个视图隐藏/销�
 资料设置字段使用 NSTableView 可复用单元格，避免每次目录切换构造完整 SwiftUI 多行输入与精度控件网格。详情按字段名/正文同行展示。ProfileStore 合并 600ms 内连续编辑，校验后通过独立串行队列写入原子文件、备份和 Git；导入、恢复、AI 提交共用该队列，退出前刷新有效待保存修改。分类目录提供新增和行菜单重命名/删除。
 
 搜索更新只改变可见条目，不用查询字符串重建 ScrollView；延迟合并输入并显式回到结果顶部。ProfileCopyText 的测量不得修改实时 NSTextContainer，防止测量与视图布局相互触发；对文本与宽度缓存高度。目录按钮使用整行 contentShape，扩展窗使用常规激活 NSPanel，边缘条继续使用 nonactivatingPanel。再次打开应用优先保留已展开资料窗。
+
+
+## 网页填写
+
+ProfileFeature 的资料库与浏览器填写控制器由同一工作区共享。控制器通过独立 actor 向固定浏览器标签页发送 Apple Events，随 SPM 资源携带 OpenJobAutofill 的扫描和匹配引擎；无独立扩展数据源。AI 配置通过 SharedSupport 的服务提供者按需取得，网络请求由原生层完成。具体生命周期、权限、隐私边界与测试见 [BrowserAutofill.md](BrowserAutofill.md)。
