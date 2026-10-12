@@ -84,6 +84,10 @@ import ProfileFeature
             ProfileModule.shared.store.importFile(URL(fileURLWithPath: CommandLine.arguments[index + 1]))
             settings?.show(.profile)
         }
+        if let index = CommandLine.arguments.firstIndex(of: "--merge-profile-dates"), index + 1 < CommandLine.arguments.count {
+            ProfileModule.shared.store.mergeDates(URL(fileURLWithPath: CommandLine.arguments[index + 1]))
+            settings?.show(.profile)
+        }
         if CommandLine.arguments.contains("--show-profile") { settings?.hideProfile(); ProfileModule.shared.show() }
         if CommandLine.arguments.contains("--show-settings") { settings?.show(.general) }
     }

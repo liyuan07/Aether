@@ -2,6 +2,21 @@ import XCTest
 @testable import ProfileFeature
 
 final class ProfileTests: XCTestCase {
+    func testDateMergePreservesIdentityAndTextAndSkipsAmbiguity() throws {
+        let entry = ProfileEntry(title: "学校", fields: [ProfileField(label: "开始时间", value: "2024-09", precision: "月"), ProfileField(label: "备注", value: "自定义")])
+        let doc = ProfileDocument(sections: [ProfileSection(title: "教育", entries: [entry])])
+        let source = ProfileDocument(sections: [ProfileSection(title: "教育", entries: [ProfileEntry(title: "学校", fields: [ProfileField(label: "开始时间", value: "2024-09-06", precision: "日"), ProfileField(label: "备注", value: "替换"), ProfileField(label: "毕业日期", value: "2027-06-30", precision: "日")])])])
+        let updated = try doc.mergingDates(from: source)
+        XCTAssertEqual(updated.sections[0].entries[0].id, entry.id)
+        XCTAssertEqual(updated.sections[0].entries[0].fields[0].id, entry.fields[0].id)
+        XCTAssertEqual(updated.sections[0].entries[0].fields[0].value, "2024-09-06")
+        XCTAssertEqual(updated.sections[0].entries[0].fields[1], entry.fields[1])
+        XCTAssertEqual(updated.sections[0].entries[0].fields.count, 3)
+        XCTAssertEqual(try updated.mergingDates(from: doc), updated)
+        var ambiguous = doc
+        ambiguous.sections[0].entries.append(ProfileEntry(title: "学校"))
+        XCTAssertEqual(try ambiguous.mergingDates(from: source), ambiguous)
+    }
     func testImportPreservesCustomFieldsAndTitles() throws {
         let data = Data(#"{"profileV2":{"sections":{"education":{"title":"学习记录","items":[{"title":"本科","values":{"开始时间":"2020-09","学校":"示例大学"},"custom":[{"label":"导师","value":"示例导师"}]}]},"extra":{"title":"自建分类","values":{"备注":"内容"}}},"customSections":[]}}"#.utf8)
         let document = try ProfileDocument.importing(data)

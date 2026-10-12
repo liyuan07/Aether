@@ -43,16 +43,15 @@ public struct ProfileWorkspaceView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         if store.document.sections.isEmpty { ContentUnavailableView("建立你的资料库", systemImage: "tray", description: Text("导入 OpenJobAutofill JSON，或创建自定义分类。")) }
-                        ForEach($store.document.sections) { $section in
-                            if compact && query.isEmpty && selected == nil {
-                                categoryCard(section)
-                            } else if !query.isEmpty || selected == nil || selected == section.id {
-                                sectionView($section)
+                        ForEach(visibleSectionIDs, id: \.self) { id in
+                            if let index = store.document.sections.firstIndex(where: { $0.id == id }) {
+                                if compact && query.isEmpty && selected == nil { categoryCard(store.document.sections[index]) }
+                                else { sectionView(sectionBinding(id)) }
                             }
                         }
                         if !query.isEmpty && !store.document.sections.contains(where: { s in s.entries.contains { store.document.matches(query, section: s, entry: $0) } }) { Text("未找到匹配条目，试试其他关键词。").foregroundStyle(.secondary).padding() }
                     }.padding(16)
-                }
+                }.id((selected ?? "all") + "|" + query)
                 if assistant { Divider(); assistantView.frame(width: compact ? 250 : 280) }
             }
             Divider()
@@ -68,6 +67,17 @@ public struct ProfileWorkspaceView: View {
             }.padding(12)
             if !store.message.isEmpty { Text(store.message).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 8) }
         }.tint(.teal).background(Color(nsColor: .windowBackgroundColor))
+    }
+    private var visibleSectionIDs: [String] {
+        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if let selected { return store.document.sections.filter { $0.id == selected }.map(\.id) }
+            return store.document.sections.map(\.id)
+        }
+        return store.document.sections.filter { section in section.entries.contains { store.document.matches(query, section: section, entry: $0) } }.map(\.id)
+    }
+    private func sectionBinding(_ id: String) -> Binding<ProfileSection> {
+        Binding(get: { store.document.sections.first(where: { $0.id == id }) ?? ProfileSection(title: "") },
+                set: { value in if let i = store.document.sections.firstIndex(where: { $0.id == id }) { store.document.sections[i] = value } })
     }
     private var directory: some View {
         ScrollView {
@@ -106,6 +116,7 @@ public struct ProfileWorkspaceView: View {
                         Button(role: .destructive) { store.document.sections.removeAll { $0.id == section.wrappedValue.id } } label: { Image(systemName: "trash") }.help("删除分类；保存后可从版本历史恢复")
                     }
                 }
+                if section.wrappedValue.entries.isEmpty { Text("暂无条目，点击右上角 + 添加。").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 12) }
                 ForEach(section.entries) { entry in
                     if store.document.matches(query, section: section.wrappedValue, entry: entry.wrappedValue) { entryView(entry, section: section) }
                 }
@@ -127,7 +138,7 @@ public struct ProfileWorkspaceView: View {
                     if !field.wrappedValue.value.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack { Text(field.wrappedValue.label).font(.caption).foregroundStyle(.secondary); Spacer(); Button { let board = AppEnvironment.clipboardPasteboard; board.clearContents(); board.setString(field.wrappedValue.value, forType: .string); store.message = "已复制字段。" } label: { Image(systemName: "doc.on.doc") } }
-                            Text(field.wrappedValue.value).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                            ProfileCopyText(value: field.wrappedValue.value, label: field.wrappedValue.label) { store.message = "已复制字段。" }.frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 } else {

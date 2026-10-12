@@ -57,6 +57,14 @@ import SharedSupport
         let panel = NSOpenPanel(); panel.allowedContentTypes = [.json]
         if panel.runModal() == .OK, let url = panel.url { importFile(url) }
     }
+    public func mergeDates(_ url: URL) {
+        do {
+            let source = try ProfileDocument.importing(Data(contentsOf: url))
+            let updated = try document.mergingDates(from: source)
+            if updated != document { try commit(updated, reason: "同步权威资料日期") }
+            message = "已同步匹配条目的日期，并保留其他资料和原版本。"
+        } catch { message = error.localizedDescription }
+    }
     public func exportFile() {
         let panel = NSSavePanel(); panel.nameFieldStringValue = "aether-profile.json"; panel.allowedContentTypes = [.json]
         if panel.runModal() == .OK, let url = panel.url {
