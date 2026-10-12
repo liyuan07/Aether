@@ -31,10 +31,10 @@ AI 默认关闭，开启后按需读取 SharedSupport 的服务配置提供者�
 
 ## 验证
 
-`swift test --package-path Packages/AetherKit`：所有测试使用虚构资料。BrowserAutofillTests 验证重复字段/经历与日期无损转换、资料值脱敏、AppleScript 字符串转义，以及 WKWebView 的真实 DOM 扫描、填写、颜色标记、未知项保留、月精度不补日、重复运行、清除标记不清空内容和未提交表单；另验证 AI 排队请求脱敏、取消阻止写入、取消后重跑、重复教育经历顺序和未匹配下拉保留原值。
+`swift test --package-path Packages/AetherKit`：所有测试使用虚构资料。BrowserAutofillTests 验证重复字段/经历与日期无损转换、资料值脱敏、AppleScript 字符串转义，以及 WKWebView 的真实 DOM 扫描、填写、颜色标记、未知项保留、月精度不补日、重复运行、清除标记不清空内容和未提交表单；另验证 AI 排队请求脱敏、取消阻止写入、取消后重跑、重复教育经历顺序和未匹配下拉保留原值。原生 AI 链路通过隔离 URLProtocol 验证脱敏后的请求正文、模型/鉴权请求头、成功响应、截断响应、无效 JSON、服务拒绝与不安全 URL；未连接真实供应商。
 
 安装：`sh LaunchAether.command` 完成 Rust 与 Swift 测试、Release 构建、签名、本机安装、二进制一致性及唯一正式主进程核验。真实招聘网站、多显示器、未授权浏览器及真实 AI 供应商需要单独验收，不能用编译成功替代。
 
 ## 2026-10-12 交付记录
 
-六项 BrowserAutofillTests 与完整 Swift/Rust 测试通过；Release 包含 arm64/x86_64。正式签名包含自动化 entitlement，`/Applications/Aether.app` 的主程序、NOTICE、许可证及全部填写引擎资源与构建产物逐字节一致，唯一主进程从正式安装路径运行。隔离资料库下的原生工作区布局与八秒连接超时提示已验收。Chrome 端到端填写尚待 macOS 自动化授权及浏览器 JavaScript 开关，不宣称已完成真实招聘网站或真实 AI 服务验收。正常资料未用于测试。
+七项 BrowserAutofillTests 与完整 Swift/Rust 测试通过；Release 包含 arm64/x86_64。正式签名包含自动化 entitlement，`/Applications/Aether.app` 的主程序、NOTICE、许可证及全部填写引擎资源与构建产物逐字节一致，唯一主进程从正式安装路径运行。隔离资料库下的原生工作区布局与八秒连接超时提示已验收。Chrome 端到端填写尚待 macOS 自动化授权及浏览器 JavaScript 开关，不宣称已完成真实招聘网站或真实 AI 服务验收。正常资料未用于测试。

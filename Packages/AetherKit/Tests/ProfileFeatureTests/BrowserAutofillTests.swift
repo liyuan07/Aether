@@ -1,5 +1,6 @@
 import XCTest
 import WebKit
+import SharedSupport
 @testable import ProfileFeature
 
 final class BrowserAutofillTests: XCTestCase {
@@ -144,4 +145,73 @@ final class BrowserAutofillTests: XCTestCase {
         XCTAssertEqual(blankMark as? String, "uncertain")
     }
 
+    func testNativeAITransportSendsRedactedMetadataAndRejectsBadResponses() async throws {
+        let document = ProfileDocument(sections: [ProfileSection(title: "基本信息", entries: [ProfileEntry(title: "本人", fields: [ProfileField(label: "姓名", value: "虚构保密姓名")])])])
+        let messages = AutofillPayload.redacted([["role":"system", "content":"识别表单字段"], ["role":"user", "content":"姓名 / 虚构保密姓名"]], document: document)
+        func session() -> URLSession {
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [AutofillMockProtocol.self]
+            config.urlCache = nil; config.httpCookieStorage = nil
+            return URLSession(configuration: config)
+        }
+        let c = AIServiceConfiguration(endpoint: "https://fixture.example.test/valid", model: "fixture-model", key: "fixture-key")
+        let content = try await AutofillAI.complete(messages: messages, configuration: c, session: session())
+        XCTAssertEqual(content, "{\"mappings\":[]}")
+        for path in ["truncated", "invalid", "failure"] {
+            do {
+                _ = try await AutofillAI.complete(messages: messages, configuration: AIServiceConfiguration(endpoint: "https://fixture.example.test/" + path, model: c.model, key: c.key), session: session())
+                XCTFail("Must reject " + path)
+            } catch {
+                XCTAssertFalse(error.localizedDescription.contains("服务私密错误正文"))
+            }
+        }
+        for endpoint in ["http://remote.example.test/valid", "https://user:password@fixture.example.test/valid"] {
+            do {
+                _ = try await AutofillAI.complete(messages: messages, configuration: AIServiceConfiguration(endpoint: endpoint, model: c.model, key: c.key), session: session())
+                XCTFail("Must reject invalid service URL")
+            } catch { XCTAssertEqual(error.localizedDescription, "AI 服务配置无效。") }
+        }
+    }
+
+}
+
+
+private final class AutofillMockProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "fixture.example.test" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-key")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+        var body = request.httpBody
+        if body == nil, let stream = request.httpBodyStream {
+            stream.open(); defer { stream.close() }
+            var data = Data(); var buffer = [UInt8](repeating: 0, count: 1024)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                data.append(contentsOf: buffer.prefix(count))
+            }
+            body = data
+        }
+        guard let body, let payload = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse)); return
+        }
+        XCTAssertEqual(payload["model"] as? String, "fixture-model")
+        XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("虚构保密姓名"))
+        XCTAssertTrue(String(decoding: body, as: UTF8.self).contains("【本机资料值】"))
+        let path = request.url!.lastPathComponent
+        let raw: String
+        switch path {
+        case "valid": raw = #"{"choices":[{"finish_reason":"stop","message":{"content":"{\"mappings\":[]}"}}]}"#
+        case "truncated": raw = #"{"choices":[{"finish_reason":"length","message":{"content":"{}"}}]}"#
+        case "failure": raw = #"{"error":"服务私密错误正文"}"#
+        default: raw = "not JSON"
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: path == "failure" ? 401 : 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type":"application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(raw.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }

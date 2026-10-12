@@ -231,7 +231,7 @@ private final class AutofillRedirectBlocker: NSObject, URLSessionTaskDelegate, @
 }
 
 enum AutofillAI {
-    static func complete(messages: [[String: String]], configuration c: AIServiceConfiguration) async throws -> String {
+    static func complete(messages: [[String: String]], configuration c: AIServiceConfiguration, session injectedSession: URLSession? = nil) async throws -> String {
         guard let url = URL(string: c.endpoint), let host = url.host, url.user == nil, url.password == nil,
               url.scheme == "https" || (url.scheme == "http" && ["localhost", "127.0.0.1", "::1"].contains(host)), !c.model.isEmpty,
               c.key.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil else { throw ProfileError.message("AI 服务配置无效。") }
@@ -240,7 +240,7 @@ enum AutofillAI {
         if !c.key.isEmpty { request.setValue("Bearer \(c.key)", forHTTPHeaderField: "Authorization") }
         request.httpBody = try JSONSerialization.data(withJSONObject: ["model": c.model, "messages": messages, "temperature": 0])
         let config = URLSessionConfiguration.ephemeral; config.urlCache = nil; config.httpCookieStorage = nil
-        let session = URLSession(configuration: config); defer { session.invalidateAndCancel() }
+        let session = injectedSession ?? URLSession(configuration: config); defer { session.invalidateAndCancel() }
         let (data, response) = try await session.data(for: request, delegate: AutofillRedirectBlocker())
         guard let response = response as? HTTPURLResponse, response.statusCode == 200,
               let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any], let choices = raw["choices"] as? [[String: Any]],
