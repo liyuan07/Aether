@@ -39,9 +39,9 @@ private final class ProfilePanel: NSPanel {
         let screen = screen(for: panel) ?? NSScreen.main
         panel.orderOut(nil)
         if tab == nil {
-            let window = ProfilePanel(contentRect: NSRect(x: 0, y: 0, width: 72, height: 112), styleMask: [.titled, .resizable, .utilityWindow, .nonactivatingPanel], backing: .buffered, defer: false)
-            window.title = "资料"; window.isMovableByWindowBackground = true
-            window.contentView = NSHostingView(rootView: Button { ProfileModule.shared.show() } label: { VStack(spacing: 6) { Image(systemName: "person.text.rectangle").font(.title2); Text("展开").font(.caption) }.frame(maxWidth: .infinity, maxHeight: .infinity) }.buttonStyle(.plain).padding(6).tint(.teal))
+            let window = ProfilePanel(contentRect: NSRect(x: 0, y: 0, width: 72, height: 112), styleMask: [.borderless, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
+            window.title = "资料"; window.isMovableByWindowBackground = true; window.isOpaque = false; window.backgroundColor = .clear; window.hasShadow = true
+            window.contentView = NSHostingView(rootView: ProfileTabView())
             configure(window, minimum: NSSize(width: 54, height: 64)); window.maxSize = NSSize(width: 220, height: 320)
             tab = window
             if !restoreFrame(window, key: "profile.tab.frame"), let screen {
@@ -79,4 +79,44 @@ private final class ProfilePanel: NSPanel {
     public func windowDidMove(_ notification: Notification) { if !adjusting, let window = notification.object as? NSWindow { saveFrame(window) } }
     public func windowDidResize(_ notification: Notification) { if !adjusting, let window = notification.object as? NSWindow { saveFrame(window) } }
     public func windowShouldClose(_ sender: NSWindow) -> Bool { collapse(); return false }
+}
+
+private struct ProfileTabView: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            ProfileWindowGrip(resize: false).frame(height: 18).help("拖动浮签")
+            Button { ProfileModule.shared.show() } label: {
+                VStack(spacing: 6) { Image(systemName: "person.text.rectangle").font(.title2); Text("展开").font(.caption) }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }.buttonStyle(.plain)
+            HStack { Spacer(); ProfileWindowGrip(resize: true).frame(width: 18, height: 18).help("拖动调整大小") }
+        }.padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.teal.opacity(0.25))).tint(.teal)
+    }
+}
+private struct ProfileWindowGrip: NSViewRepresentable {
+    let resize: Bool
+    func makeNSView(context: Context) -> GripView { GripView(resize: resize) }
+    func updateNSView(_ nsView: GripView, context: Context) {}
+    final class GripView: NSView {
+        let resize: Bool
+        init(resize: Bool) { self.resize = resize; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+        override func draw(_ dirtyRect: NSRect) {
+            NSColor.secondaryLabelColor.setStroke(); let path = NSBezierPath(); path.lineWidth = 2; path.lineCapStyle = .round
+            if resize { path.move(to: NSPoint(x: bounds.maxX-10,y: 3)); path.line(to:NSPoint(x:bounds.maxX-3,y:10)); path.move(to:NSPoint(x:bounds.maxX-6,y:3)); path.line(to:NSPoint(x:bounds.maxX-3,y:6)) }
+            else { path.move(to:NSPoint(x:bounds.midX-10,y:bounds.midY)); path.line(to:NSPoint(x:bounds.midX+10,y:bounds.midY)) }
+            path.stroke()
+        }
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            if !resize { window.performDrag(with: event); return }
+            let original = window.frame; let start = NSEvent.mouseLocation
+            while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+                if next.type == .leftMouseUp { break }
+                let point = NSEvent.mouseLocation
+                let width = min(max(original.width + point.x-start.x, window.minSize.width), window.maxSize.width)
+                let height = min(max(original.height - (point.y-start.y), window.minSize.height), window.maxSize.height)
+                window.setFrame(NSRect(x:original.minX,y:original.maxY-height,width:width,height:height),display:true)
+            }
+        }
+    }
 }
