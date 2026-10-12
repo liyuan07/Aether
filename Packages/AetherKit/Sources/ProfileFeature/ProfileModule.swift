@@ -85,17 +85,25 @@ private final class ProfilePanel: NSPanel {
     private func fitVisibleWindows() { if panel?.isVisible == true { fit(panel) }; if tab?.isVisible == true { fit(tab) } }
     public func windowDidMove(_ notification: Notification) { if !adjusting, let window = notification.object as? NSWindow { saveFrame(window) } }
     public func windowDidResize(_ notification: Notification) { if !adjusting, let window = notification.object as? NSWindow { saveFrame(window) } }
-    public func windowShouldClose(_ sender: NSWindow) -> Bool { collapse(); return false }
+    public func windowShouldClose(_ sender: NSWindow) -> Bool { hide(); return false }
 }
 
 private struct ProfileTabView: View {
     var body: some View {
         VStack(spacing: 0) {
-            ProfileWindowGrip(resize: false).frame(height: 18).help("拖动浮签")
+            HStack(spacing: 2) {
+                ProfileWindowGrip(resize: false).frame(maxWidth: .infinity).frame(height: 18).help("拖动浮签")
+                Button { ProfileModule.shared.hide() } label: {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 20, height: 20).contentShape(Rectangle())
+                }.buttonStyle(.plain).help("关闭资料浮窗").accessibilityLabel("关闭资料浮窗")
+            }
             Button { ProfileModule.shared.show() } label: {
                 VStack(spacing: 6) { Image(systemName: "person.text.rectangle").font(.title2); Text("展开").font(.caption) }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }.buttonStyle(.plain)
             HStack { Spacer(); ProfileWindowGrip(resize: true).frame(width: 18, height: 18).help("拖动调整大小") }
+        }.contextMenu {
+            Button("展开资料") { ProfileModule.shared.show() }
+            Button("关闭资料浮窗") { ProfileModule.shared.hide() }
         }.padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.teal.opacity(0.25))).tint(.teal)
     }
 }
