@@ -24,3 +24,8 @@ transitive versions are locked in Rust/AetherCore/Cargo.lock. Copyright and
 license texts for all locked crates, including build dependencies, are shipped
 as Rust-<crate>-<version>-LICENSE* files in Contents/Resources.
 The source copies are maintained in App/ThirdPartyNotices.
+
+Web form autofill is derived from OpenJobAutofill, Copyright (c) 2026 Br1an67,
+MIT licensed. Source revision: 005eda98841b3671ead615ebfde5922f0dfd7c36.
+Aether adapts its scanner, local matching, form controls and metadata-only AI
+helpers for a native browser bridge. See OpenJobAutofill-LICENSE in Resources.

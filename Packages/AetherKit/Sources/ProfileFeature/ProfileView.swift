@@ -40,6 +40,7 @@ public struct ProfileWorkspaceView: View {
                 TextField("搜索分类、标题、字段或内容", text: $query)
                 if !query.isEmpty { Button("清除") { query = ""; searchQuery = "" } }
             }.padding(10).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7)).padding(.horizontal, 16).padding(.bottom, 12)
+            AutofillControls(controller: store.autofill, store: store)
             Divider()
             HStack(spacing: 0) {
                 if !compact { directory.frame(width: 210); Divider() }

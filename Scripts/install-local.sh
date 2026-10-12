@@ -16,7 +16,7 @@ sh Scripts/build-rust-core.sh licenses "$built/Contents/Resources" > .build/logs
 cmp NOTICE "$built/Contents/Resources/NOTICE"
 cmp LICENSE "$built/Contents/Resources/LICENSE"
 [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$built/Contents/Info.plist") == com.liyuan.aether ]]
-codesign --force --deep --options runtime --sign "$identity" "$built"
+codesign --force --deep --options runtime --entitlements "$project_dir/App/Aether.entitlements" --sign "$identity" "$built"
 codesign --verify --deep --strict "$built"
 if [[ -e "$installed" ]]; then
     [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$installed/Contents/Info.plist") == com.liyuan.aether ]] || { print -u2 'Refusing to replace unrelated application.'; exit 1; }

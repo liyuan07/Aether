@@ -3,6 +3,7 @@ import SwiftUI
 import SharedSupport
 
 @MainActor public final class ProfileStore: ObservableObject {
+    public let autofill = BrowserAutofill()
     @Published public var document = ProfileDocument() { didSet { if ready && !applying && document != oldValue { scheduleAutosave() } } }
     @Published public var message = ""
     @Published public var revisions: [String] = []
