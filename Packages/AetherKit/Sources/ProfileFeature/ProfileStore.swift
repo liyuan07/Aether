@@ -1,0 +1,76 @@
+import AppKit
+import SwiftUI
+import SharedSupport
+
+@MainActor public final class ProfileStore: ObservableObject {
+    @Published public var document = ProfileDocument()
+    @Published public var message = ""
+    @Published public var revisions: [String] = []
+    @Published public var busy = false
+    public let directory: URL
+    private var storageBlocked = false
+    public init(directory: URL = AppEnvironment.directory("profile")) {
+        self.directory = directory
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            if FileManager.default.fileExists(atPath: file.path) { document = try JSONDecoder().decode(ProfileDocument.self, from: Data(contentsOf: file)); guard document.version == 1 else { throw ProfileError.message("资料版本较新，请更新 Aether；原文件已保留。") }; try document.validate() }
+            _ = try git(["init", "--quiet"])
+            refreshHistory()
+        } catch { storageBlocked = true; message = "资料加载失败：\(error.localizedDescription)" }
+    }
+    private var file: URL { directory.appendingPathComponent("profile.json") }
+    @discardableResult private func git(_ arguments: [String]) throws -> String {
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/git"); p.arguments = ["-C", directory.path] + arguments
+        let out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        try p.run(); let data = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+        guard p.terminationStatus == 0 else { throw ProfileError.message("本机 Git 操作失败，资料文件仍保留。") }
+        return String(decoding: data, as: UTF8.self)
+    }
+    public func save(_ reason: String = "编辑资料") {
+        do { try commit(document, reason: reason); message = "已保存到本机，并记录版本。" } catch { message = error.localizedDescription }
+    }
+    public func commit(_ value: ProfileDocument, reason: String) throws {
+        guard !storageBlocked else { throw ProfileError.message("原资料无法读取，已停止写入以保留原文件。请修复数据后重新打开 Aether。") }
+        try value.validate()
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(value)
+        if FileManager.default.fileExists(atPath: file.path) {
+            try Data(contentsOf: file).write(to: directory.appendingPathComponent("previous.json"), options: .atomic)
+        }
+        try data.write(to: file, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        document = value
+        _ = try git(["add", "--", "profile.json"])
+        _ = try git(["-c", "user.name=Aether", "-c", "user.email=local@aether.invalid", "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--allow-empty", "-m", reason])
+        refreshHistory()
+    }
+    public func importFile(_ url: URL) {
+        do {
+            let data = try Data(contentsOf: url); let imported = try ProfileDocument.importing(data)
+            try imported.validate()
+            try data.write(to: directory.appendingPathComponent("import-\(UUID().uuidString).json"), options: .atomic)
+            try commit(imported, reason: "导入资料")
+            message = "已导入 \(imported.sections.count) 个分类，原始文件已备份。"
+        } catch { message = error.localizedDescription }
+    }
+    public func chooseImport() {
+        let panel = NSOpenPanel(); panel.allowedContentTypes = [.json]
+        if panel.runModal() == .OK, let url = panel.url { importFile(url) }
+    }
+    public func exportFile() {
+        let panel = NSSavePanel(); panel.nameFieldStringValue = "aether-profile.json"; panel.allowedContentTypes = [.json]
+        if panel.runModal() == .OK, let url = panel.url {
+            do { try document.validate(); let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]; try encoder.encode(document).write(to: url, options: .atomic); message = "资料已导出。" }
+            catch { message = error.localizedDescription }
+        }
+    }
+    public func refreshHistory() { revisions = ((try? git(["log", "-30", "--format=%h %s"])) ?? "").split(separator: "\n").map(String.init) }
+    public func diff(_ revision: String) -> String {
+        guard let hash = revision.split(separator: " ").first, hash.allSatisfy(\.isHexDigit) else { return "版本标识无效。" }
+        return (try? git(["show", "--format=short", "--no-ext-diff", String(hash), "--", "profile.json"])) ?? "无法读取版本。"
+    }
+    public func restore(_ revision: String) {
+        guard let hash = revision.split(separator: " ").first, hash.allSatisfy(\.isHexDigit) else { return }
+        do { let text = try git(["show", "\(hash):profile.json"]); let value = try JSONDecoder().decode(ProfileDocument.self, from: Data(text.utf8)); try commit(value, reason: "恢复版本 \(hash)"); message = "已恢复，并保留恢复前的版本。" } catch { message = error.localizedDescription }
+    }
+}

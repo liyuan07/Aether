@@ -45,7 +45,7 @@ public enum AppEnvironment {
 }
 
 public enum SettingsPage: String, CaseIterable, Identifiable {
-    case general, clipboard, shortcuts, timer, prompt, ports, permissions
+    case general, clipboard, shortcuts, timer, prompt, ports, profile, permissions
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -55,6 +55,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable {
         case .timer: "计时与护眼"
         case .prompt: "提示词优化"
         case .ports: "端口"
+        case .profile: "求职资料"
         case .permissions: "权限"
         }
     }
@@ -66,6 +67,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable {
         case .timer: "timer"
         case .prompt: "wand.and.stars"
         case .ports: "cable.connector"
+        case .profile: "person.text.rectangle"
         case .permissions: "hand.raised"
         }
     }
@@ -74,11 +76,11 @@ public enum SettingsPage: String, CaseIterable, Identifiable {
 public extension SettingsPage {
     /// Permission deep links still work; startup and permissions now share one page.
     var navigationPage: SettingsPage { self == .permissions ? .general : self }
-    static var navigationPages: [SettingsPage] { [.general, .clipboard, .shortcuts, .timer, .prompt, .ports] }
+    static var navigationPages: [SettingsPage] { [.general, .clipboard, .shortcuts, .timer, .prompt, .profile, .ports] }
 }
 
 public enum AppRoute: Equatable {
-    case overview, clipboard, prompt, settings(SettingsPage), dismissPanels
+    case overview, clipboard, prompt, profile, settings(SettingsPage), dismissPanels
 }
 
 /// Features publish typed intents; only the application owns window presentation.

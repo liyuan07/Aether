@@ -6,7 +6,7 @@ let rustLibraryPath = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
 let package = Package(
     name: "AetherKit",
     platforms: [.macOS("14.6")],
-    products: ["SharedSupport", "TimerFeature", "ClipboardFeature", "ShortcutsFeature", "PromptFeature", "MemoFeature", "PortsFeature"].map { .library(name: $0, targets: [$0]) },
+    products: ["SharedSupport", "TimerFeature", "ClipboardFeature", "ShortcutsFeature", "PromptFeature", "MemoFeature", "PortsFeature", "ProfileFeature"].map { .library(name: $0, targets: [$0]) },
     dependencies: [
         .package(url: "https://github.com/sindresorhus/Defaults", exact: "9.0.3"),
         .package(url: "https://github.com/TheBoredTeam/MacroVisionKit", exact: "0.1.0"),
@@ -18,6 +18,8 @@ let package = Package(
         .target(name: "SharedSupport", dependencies: ["CAetherCore"]),
         .target(name: "WhatPortCore", dependencies: ["CAetherCore", "SharedSupport"]),
         .target(name: "WhatPortIOKit", dependencies: ["WhatPortCore"], linkerSettings: [.linkedFramework("IOKit")]),
+        .target(name: "ProfileFeature", dependencies: ["SharedSupport"]),
+        .testTarget(name: "ProfileFeatureTests", dependencies: ["ProfileFeature"]),
         .target(name: "PortsFeature", dependencies: ["SharedSupport", "WhatPortCore", "WhatPortIOKit", "CAetherCore"]),
         .testTarget(name: "WhatPortCoreTests", dependencies: ["WhatPortCore", "WhatPortIOKit"]),
         .testTarget(name: "PortsFeatureTests", dependencies: ["PortsFeature"]),

@@ -286,3 +286,9 @@ Rust 缓存按可见视图 UUID 管理使用方；最后一个视图隐藏/销�
 菜单栏以首页为默认入口，四个功能进入二级页。`ControlCenterDestination` 规范化原 `controlCenterTabOrder`：保留已知功能顺序、排除概览与重复项、追加缺失项；继续使用原偏好键。普通打开重置为首页，显式路由定位功能。备忘录草稿由模块模型持有，仅成功写入后清空，不写入磁盘。端口摘要仅在首页可见时采集，护眼面板更新同时跟随页面与 popover 可见性。
 
 隔离界面验收复用资源 profile，正式可执行文件支持 `--resource-scene menu-visible` 和 `settings-<SettingsPage.rawValue>`，以及 `--resource-appearance light|dark`；仅指定有效 `AETHER_RESOURCE_PROFILE` 时生效，不改变系统外观或真实资料。
+
+## 求职资料模块
+
+`ProfileFeature` 仅依赖 `SharedSupport`，提供通用分类/条目/字段模型、原生 SwiftUI 编辑与搜索、本机 Git 资料版本、AI 侧栏以及浮窗/浮签控制器。应用装配层提供 `AIServiceProvider`，按需从提示词服务读取配置与认证；功能模块不互相依赖。资料格式与日期精度校验在导入、保存、AI 修改前统一执行。设置页仍由唯一 `AetherSettingsController` 呈现；资料浮窗不增加应用入口或菜单栏图标。
+
+资料文件和原始导入备份属于运行时用户数据，不能提交到源码仓库。版本历史位于资料目录的独立 `.git`，只跟踪 `profile.json`，API 密钥和源 JSON 备份不进入历史。窗口位置通过统一 `AppEnvironment` 偏好域保存。

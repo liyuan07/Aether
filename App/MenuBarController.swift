@@ -81,7 +81,7 @@ typealias ControlCenterTab = ControlCenterDestination
         let menu = NSMenu()
         let groups: [[(String, Selector)]] = [
             [("打开首页", #selector(openCenter)), ("剪贴板", #selector(openClipboard)),
-             ("快捷操作", #selector(openShortcuts)), ("备忘录", #selector(openMemo)), ("提示词优化", #selector(openPrompt))],
+             ("快捷操作", #selector(openShortcuts)), ("备忘录", #selector(openMemo)), ("提示词优化", #selector(openPrompt)), ("求职资料", #selector(openProfile))],
             [("设置…", #selector(openSettings))],
             [("重新启动", #selector(restart)), ("退出 Aether", #selector(quit))]
         ]
@@ -100,6 +100,7 @@ typealias ControlCenterTab = ControlCenterDestination
     @objc private func openShortcuts() { show(tab: .shortcuts) }
     @objc private func openMemo() { show(tab: .memo) }
     @objc private func openPrompt() { AppRouter.shared.send(.prompt) }
+    @objc private func openProfile() { AppRouter.shared.send(.profile) }
     @objc private func openSettings() { AppRouter.shared.send(.settings(.general)) }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func restart() {
@@ -132,6 +133,7 @@ private struct ControlCenterView: View {
                         ScrollView {
                             VStack(spacing: 16) {
                                 ControlCenterEntries(navigation: navigation)
+                                Button("求职资料悬浮窗", systemImage: "person.text.rectangle") { AppRouter.shared.send(.profile) }.frame(maxWidth: .infinity, alignment: .leading)
                                 TimerModule.shared.overview(isVisible: navigation.showing)
                                 PortsModule.shared.summary()
                             }.padding(12)

@@ -9,6 +9,7 @@ import ShortcutsFeature
 import TimerFeature
 import PromptFeature
 import PortsFeature
+import ProfileFeature
 
 @MainActor final class LoginService: ObservableObject {
     static let shared = LoginService()
@@ -82,6 +83,7 @@ import PortsFeature
             self.window = window
         }
         if let window {
+            if page == .profile, window.frame.width < 1180 { window.setContentSize(NSSize(width: 1180, height: max(720, window.frame.height - 28))) }
             let screens = NSScreen.screens
             let screen = screens.max { a, b in
                 let ai = a.visibleFrame.intersection(window.frame)
@@ -115,6 +117,7 @@ private struct AetherSettingsView: View {
                     case .timer: TimerModule.shared.settings()
                     case .prompt: PromptModule.shared.settings()
                     case .ports: PortsModule.shared.details()
+                    case .profile: ProfileModule.shared.settings()
                     }
                 }
             }
@@ -139,7 +142,7 @@ private struct AetherSettingsView: View {
                     navigationRow(.general, title: "启动与权限")
                     Text("功能设置").font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary).padding(.leading, 12).padding(.top, 18).padding(.bottom, 4)
-                    ForEach([SharedSupport.SettingsPage.clipboard, .shortcuts, .timer, .prompt]) { page in
+                    ForEach([SharedSupport.SettingsPage.clipboard, .shortcuts, .timer, .prompt, .profile]) { page in
                         navigationRow(page, title: page.title)
                     }
                     Text("硬件").font(.system(size: 11, weight: .medium))

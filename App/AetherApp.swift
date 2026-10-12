@@ -6,6 +6,7 @@ import ShortcutsFeature
 import TimerFeature
 import PromptFeature
 import PortsFeature
+import ProfileFeature
 
 @main struct AetherApp: App {
     @NSApplicationDelegateAdaptor(AetherDelegate.self) private var delegate
@@ -54,6 +55,12 @@ import PortsFeature
     private func startFeatures() {
         guard !started else { return }
         started = true
+        AIServiceProvider.configuration = {
+            let directory = AppEnvironment.directory("Prompt")
+            let config = try PromptStorage(directory: directory).loadConfiguration()
+            let key = try LocalPromptCredentialStore(directory: directory).load()
+            return AIServiceConfiguration(endpoint: try PromptClient.endpoint(for: config.baseURL).absoluteString, model: config.model, key: key)
+        }
         ShortcutsModule.shared.rulesChanged = {
             ClipboardModule.shared.builtInHotKeyAllowed = !ShortcutsModule.shared.claimsClipboardHotKey
             ClipboardModule.shared.refreshHotKey()
@@ -73,6 +80,11 @@ import PortsFeature
                 return
             }
         }
+        if let index = CommandLine.arguments.firstIndex(of: "--import-profile"), index + 1 < CommandLine.arguments.count {
+            ProfileModule.shared.store.importFile(URL(fileURLWithPath: CommandLine.arguments[index + 1]))
+            settings?.show(.profile)
+        }
+        if CommandLine.arguments.contains("--show-profile") { ProfileModule.shared.show() }
         if CommandLine.arguments.contains("--show-settings") { settings?.show(.general) }
     }
     private func presentResourceScene() {
@@ -92,6 +104,7 @@ import PortsFeature
         }
     }
     private func route(_ route: AppRoute) {
+        if route == .profile, started { status?.hide(); ProfileModule.shared.show(); return }
         let plan = AppRoutePolicy.plan(for: route, ready: started)
         if plan.capture_targets != 0 {
             ClipboardModule.shared.captureTarget(); ShortcutsModule.shared.captureTarget()
