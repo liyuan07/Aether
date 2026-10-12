@@ -1,26 +1,26 @@
 import Foundation
 
-public struct ProfileField: Codable, Identifiable, Equatable {
+public struct ProfileField: Codable, Identifiable, Equatable, Sendable {
     public var id = UUID().uuidString
     public var label: String
     public var value: String
     public var precision: String = "文本"
     public init(label: String, value: String = "", precision: String = "文本") { self.label = label; self.value = value; self.precision = precision }
 }
-public struct ProfileEntry: Codable, Identifiable, Equatable {
+public struct ProfileEntry: Codable, Identifiable, Equatable, Sendable {
     public var id = UUID().uuidString
     public var title: String
     public var fields: [ProfileField]
     public init(title: String, fields: [ProfileField] = []) { self.title = title; self.fields = fields }
     public var text: String { ([title] + fields.map { "\($0.label)：\($0.value)" }).joined(separator: "\n") }
 }
-public struct ProfileSection: Codable, Identifiable, Equatable {
+public struct ProfileSection: Codable, Identifiable, Equatable, Sendable {
     public var id = UUID().uuidString
     public var title: String
     public var entries: [ProfileEntry]
     public init(title: String, entries: [ProfileEntry] = []) { self.title = title; self.entries = entries }
 }
-public struct ProfileDocument: Codable, Equatable {
+public struct ProfileDocument: Codable, Equatable, Sendable {
     public var version = 1
     public var sections: [ProfileSection] = []
     public init(sections: [ProfileSection] = []) { self.sections = sections }

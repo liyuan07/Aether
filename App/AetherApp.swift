@@ -139,6 +139,7 @@ import ProfileFeature
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ notification: Notification) {
         if started {
+            ProfileModule.shared.store.flushPendingEdits()
             ClipboardModule.shared.stop()
             ShortcutsModule.shared.stop()
             TimerModule.shared.stop()

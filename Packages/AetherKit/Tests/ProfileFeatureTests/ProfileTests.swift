@@ -2,6 +2,31 @@ import XCTest
 @testable import ProfileFeature
 
 final class ProfileTests: XCTestCase {
+    @MainActor func testAutosaveCoalescesEditsAndPreservesValidFile() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ProfileStore(directory: dir)
+        try store.commit(ProfileDocument(sections: [ProfileSection(title: "原始分类")]), reason: "测试初始版")
+        store.document.sections[0].title = "中间名称"
+        store.document.sections[0].title = "最终名称"
+        for _ in 0..<30 {
+            try await Task.sleep(for: .milliseconds(100))
+            if store.message == "已自动保存" { break }
+        }
+        let file = dir.appendingPathComponent("profile.json")
+        let saved = try JSONDecoder().decode(ProfileDocument.self, from: Data(contentsOf: file))
+        XCTAssertEqual(saved.sections[0].title, "最终名称")
+        XCTAssertEqual(store.revisions.count, 2)
+        store.document.sections[0].entries.append(ProfileEntry(title: "日期", fields: [ProfileField(label: "日期", value: "2024-02-30", precision: "日")]))
+        try await Task.sleep(for: .milliseconds(850))
+        XCTAssertEqual(try JSONDecoder().decode(ProfileDocument.self, from: Data(contentsOf: file)), saved)
+        XCTAssertTrue(store.message.hasPrefix("尚未保存"))
+        store.document.sections[0].entries = []
+        store.document.sections[0].title = "退出前修改"
+        store.flushPendingEdits()
+        XCTAssertEqual(try JSONDecoder().decode(ProfileDocument.self, from: Data(contentsOf: file)).sections[0].title, "退出前修改")
+        XCTAssertEqual(store.revisions.count, 3)
+    }
     func testDateMergePreservesIdentityAndTextAndSkipsAmbiguity() throws {
         let entry = ProfileEntry(title: "学校", fields: [ProfileField(label: "开始时间", value: "2024-09", precision: "月"), ProfileField(label: "备注", value: "自定义")])
         let doc = ProfileDocument(sections: [ProfileSection(title: "教育", entries: [entry])])
