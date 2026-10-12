@@ -17,10 +17,11 @@ public struct ProfileWorkspaceView: View {
     @State private var key = ""
     @State private var reuseService = AppEnvironment.appDefaults.object(forKey: "profileAI.reuse") as? Bool ?? true
     @State private var versionDetail: String?
-    public init(store: ProfileStore, compact: Bool = false) { self.store = store; self.compact = compact }
+    public init(store: ProfileStore, compact: Bool = false) { self.store = store; self.compact = compact; _selected = State(initialValue: compact ? nil : store.document.sections.first?.id) }
     public var body: some View {
         VStack(spacing: 0) {
             HStack {
+                if compact && selected != nil && query.isEmpty { Button { selected = nil } label: { Image(systemName: "chevron.left") }.help("返回资料目录") }
                 Label("求职资料", systemImage: "person.text.rectangle").font(.title2.bold())
                 Spacer()
                 if compact {
@@ -43,7 +44,9 @@ public struct ProfileWorkspaceView: View {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         if store.document.sections.isEmpty { ContentUnavailableView("建立你的资料库", systemImage: "tray", description: Text("导入 OpenJobAutofill JSON，或创建自定义分类。")) }
                         ForEach($store.document.sections) { $section in
-                            if !query.isEmpty || compact || selected == nil || selected == section.id {
+                            if compact && query.isEmpty && selected == nil {
+                                categoryCard(section)
+                            } else if !query.isEmpty || selected == nil || selected == section.id {
                                 sectionView($section)
                             }
                         }
@@ -61,7 +64,7 @@ public struct ProfileWorkspaceView: View {
                     Button("新分类", systemImage: "plus") { store.document.sections.append(ProfileSection(title: "新分类")) }.disabled(store.busy)
                 }
                 Spacer()
-                Text("\(store.document.sections.count) 分类 · \(store.document.sections.reduce(0) { $0 + $1.entries.count }) 条目").font(.caption).foregroundStyle(.secondary)
+                Text("\(store.document.sections.count) 分类 · \(store.document.sections.reduce(0) { $0 + $1.entries.reduce(0) { $0 + $1.fields.count } }) 字段").font(.caption).foregroundStyle(.secondary)
             }.padding(12)
             if !store.message.isEmpty { Text(store.message).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 8) }
         }.tint(.teal).background(Color(nsColor: .windowBackgroundColor))
@@ -79,6 +82,17 @@ public struct ProfileWorkspaceView: View {
                 }
             }.padding(12)
         }.background(.regularMaterial)
+    }
+    private func categoryCard(_ section: ProfileSection) -> some View {
+        let fields = section.entries.flatMap(\.fields).filter { !$0.value.isEmpty }
+        return Button { selected = section.id } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack { Text(section.title).font(.headline); Spacer(); Text("\(fields.count)").font(.subheadline.bold()).padding(.horizontal, 10).padding(.vertical, 5).background(Color.teal.opacity(0.12), in: Capsule()); Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }
+                Text(fields.isEmpty ? "暂无内容 · 前往设置添加" : fields.prefix(5).map(\.label).joined(separator: "、")).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
+                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(.quaternary))
+        }.buttonStyle(.plain)
     }
     private func sectionView(_ section: Binding<ProfileSection>) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -107,6 +121,7 @@ public struct ProfileWorkspaceView: View {
                 Button("复制") { let board = AppEnvironment.clipboardPasteboard; board.clearContents(); board.setString(entry.wrappedValue.text, forType: .string); store.message = "已复制条目。" }
                 if !compact { Button(role: .destructive) { section.wrappedValue.entries.removeAll { $0.id == entry.wrappedValue.id } } label: { Image(systemName: "trash") } }
             }
+            LazyVGrid(columns: compact ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 240), alignment: .top)], alignment: .leading, spacing: 14) {
             ForEach(entry.fields) { field in
                 if compact {
                     if !field.wrappedValue.value.isEmpty {
@@ -125,6 +140,7 @@ public struct ProfileWorkspaceView: View {
                         TextField(field.wrappedValue.precision == "文本" ? "填写内容，可留空" : ["年":"yyyy", "月":"yyyy-MM", "日":"yyyy-MM-dd"][field.wrappedValue.precision] ?? "", text: field.value, axis: .vertical).lineLimit(1...10).textFieldStyle(.roundedBorder)
                     }
                 }
+            }
             }
             if !compact { Button("添加字段", systemImage: "plus") { entry.wrappedValue.fields.append(ProfileField(label: "新字段")) } }
         }.padding(14).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(.quaternary))

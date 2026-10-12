@@ -53,10 +53,11 @@ private final class ProfilePanel: NSPanel {
     @discardableResult private func restoreFrame(_ window: NSWindow, key: String) -> Bool {
         guard let raw = AppEnvironment.appDefaults.string(forKey: key) else { return false }
         let frame = NSRectFromString(raw)
-        guard frame.width >= 40, frame.height >= 40, frame.width.isFinite, frame.height.isFinite, frame.origin.x.isFinite, frame.origin.y.isFinite else { return false }
+        guard frame.width >= 40, frame.height >= 40, frame.width.isFinite, frame.height.isFinite, frame.origin.x.isFinite, frame.origin.y.isFinite, frame.width <= window.maxSize.width, frame.height <= window.maxSize.height else { return false }
         window.setFrame(frame, display: false); return true
     }
     private func saveFrame(_ window: NSWindow) {
+        guard window === panel || window === tab else { return }
         AppEnvironment.appDefaults.set(NSStringFromRect(window.frame), forKey: window === panel ? "profile.panel.frame" : "profile.tab.frame")
     }
     private func configure(_ window: NSPanel, minimum: NSSize) {
