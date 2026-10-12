@@ -12,24 +12,31 @@ struct ProfileCopyText: NSViewRepresentable {
         view.isEditable = false; view.isSelectable = true; view.drawsBackground = false
         view.isRichText = false; view.font = .systemFont(ofSize: 14); view.textColor = .labelColor
         view.textContainerInset = .zero; view.textContainer?.lineFragmentPadding = 0
-        view.isHorizontallyResizable = false; view.isVerticallyResizable = true
-        view.textContainer?.widthTracksTextView = false
+        view.isHorizontallyResizable = false; view.isVerticallyResizable = false
+        view.textContainer?.widthTracksTextView = true
+        view.textContainer?.containerSize.height = 1_000_000
         return view
     }
     func updateNSView(_ view: CopyTextView, context: Context) {
-        if view.string != value { view.string = value }
+        if view.string != value { view.string = value; view.measuredHeights.removeAll() }
         view.didCopy = didCopy; view.toolTip = "单击复制，拖动选择文本"
         view.setAccessibilityLabel(label)
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: CopyTextView, context: Context) -> CGSize? {
-        let width = max(1, proposal.width ?? 280)
-        guard let container = nsView.textContainer, let layout = nsView.layoutManager else { return nil }
-        container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
-        layout.ensureLayout(for: container)
-        return CGSize(width: width, height: max(20, ceil(layout.usedRect(for: container).height)))
+        measuredSize(width: proposal.width ?? 280, view: nsView)
+    }
+    func measuredSize(width proposed: CGFloat, view nsView: CopyTextView) -> CGSize {
+        let width = proposed.isFinite ? max(1, proposed) : 280
+        if let height = nsView.measuredHeights[width] { return CGSize(width: width, height: height) }
+        // Measurement is read-only: changing the live text container during a SwiftUI
+        // layout proposal feeds another layout invalidation back into the hosting view.
+        let height = max(20, ceil((nsView.string as NSString).boundingRect(with: NSSize(width: width, height: 1_000_000), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: nsView.font ?? NSFont.systemFont(ofSize: 14)]).height) + 2)
+        nsView.measuredHeights[width] = height
+        return CGSize(width: width, height: height)
     }
     final class CopyTextView: NSTextView {
         var didCopy: (() -> Void)?
+        var measuredHeights: [CGFloat: CGFloat] = [:]
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) {
             let start = NSEvent.mouseLocation

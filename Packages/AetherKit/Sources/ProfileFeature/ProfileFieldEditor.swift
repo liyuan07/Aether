@@ -8,7 +8,8 @@ struct ProfileFieldEditor: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let table = NSTableView()
         table.rowHeight = 28; table.intercellSpacing = NSSize(width: 6, height: 2)
-        table.usesAlternatingRowBackgroundColors = true
+        table.usesAlternatingRowBackgroundColors = false
+        table.backgroundColor = .controlBackgroundColor
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         for (id, title, width) in [("label", "字段", 130.0), ("precision", "精度", 64.0), ("value", "内容（双击编辑）", 400.0), ("delete", "", 28.0)] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))

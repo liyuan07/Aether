@@ -8,11 +8,12 @@ private final class ProfileHostingView<Content: View>: NSHostingView<Content> {
 
 private final class ProfilePanel: NSPanel {
     override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
+    override var canBecomeMain: Bool { !styleMask.contains(.nonactivatingPanel) }
 }
 @MainActor public final class ProfileModule: NSObject, NSWindowDelegate {
     public static let shared = ProfileModule()
     public let store = ProfileStore()
+    public var isVisible: Bool { panel?.isVisible == true }
     private var panel: NSPanel?
     private var tab: NSPanel?
     private var displayObserver: NSObjectProtocol?
@@ -27,7 +28,7 @@ private final class ProfilePanel: NSPanel {
         let edgeY = tab?.frame.midY
         tab?.orderOut(nil)
         if panel == nil {
-            let window = ProfilePanel(contentRect: NSRect(x: 0, y: 0, width: 430, height: 680), styleMask: [.titled, .closable, .resizable, .utilityWindow, .nonactivatingPanel], backing: .buffered, defer: false)
+            let window = ProfilePanel(contentRect: NSRect(x: 0, y: 0, width: 430, height: 680), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
             window.title = "Aether · 求职资料"; window.contentView = ProfileHostingView(rootView: ProfileWorkspaceView(store: store, compact: true))
             configure(window, minimum: NSSize(width: 340, height: 340))
             window.center(); restoreFrame(window, key: "profile.panel.frame")
@@ -38,7 +39,7 @@ private final class ProfilePanel: NSPanel {
             frame.origin = NSPoint(x: edgeScreen.visibleFrame.maxX-frame.width, y: edgeY-frame.height/2)
             panel.setFrame(SettingsWindowGeometry.fitting(frame, in: edgeScreen.visibleFrame), display: true)
         }
-        fit(panel); panel?.makeKeyAndOrderFront(nil)
+        fit(panel); NSApp.activate(ignoringOtherApps: true); panel?.makeKeyAndOrderFront(nil)
     }
     public func hide() { panel?.orderOut(nil); tab?.orderOut(nil) }
     public func setAssistantVisible(_ visible: Bool) {

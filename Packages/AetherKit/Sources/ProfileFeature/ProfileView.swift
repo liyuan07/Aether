@@ -7,6 +7,7 @@ public struct ProfileWorkspaceView: View {
     let compact: Bool
     @State private var selected: String?
     @State private var query = ""
+    @State private var searchQuery = ""
     @State private var assistant = false
     @State private var instruction = ""
     @State private var conversation = ""
@@ -23,7 +24,7 @@ public struct ProfileWorkspaceView: View {
     public var body: some View {
         VStack(spacing: 0) {
             HStack {
-                if compact && selected != nil && query.isEmpty { Button { selected = nil } label: { Image(systemName: "chevron.left") }.help("返回资料目录") }
+                if compact && selected != nil && searchQuery.isEmpty { Button { selected = nil } label: { Image(systemName: "chevron.left") }.help("返回资料目录") }
                 Label("求职资料", systemImage: "person.text.rectangle").font(.title2.bold())
                 Spacer()
                 if compact {
@@ -37,23 +38,27 @@ public struct ProfileWorkspaceView: View {
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("搜索分类、标题、字段或内容", text: $query)
-                if !query.isEmpty { Button("清除") { query = "" } }
+                if !query.isEmpty { Button("清除") { query = ""; searchQuery = "" } }
             }.padding(10).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7)).padding(.horizontal, 16).padding(.bottom, 12)
             Divider()
             HStack(spacing: 0) {
-                if !compact && query.isEmpty { directory.frame(width: 210); Divider() }
+                if !compact { directory.frame(width: 210); Divider() }
+                ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
+                        Color.clear.frame(height: 0).id("profile.top")
                         if store.document.sections.isEmpty { ContentUnavailableView("建立你的资料库", systemImage: "tray", description: Text("导入 OpenJobAutofill JSON，或创建自定义分类。")) }
                         ForEach(visibleSectionIDs, id: \.self) { id in
                             if let index = store.document.sections.firstIndex(where: { $0.id == id }) {
-                                if compact && query.isEmpty && selected == nil { categoryCard(store.document.sections[index]) }
+                                if compact && searchQuery.isEmpty && selected == nil { categoryCard(store.document.sections[index]) }
                                 else { sectionView(sectionBinding(id)) }
                             }
                         }
-                        if !query.isEmpty && !store.document.sections.contains(where: { s in s.entries.contains { store.document.matches(query, section: s, entry: $0) } }) { Text("未找到匹配条目，试试其他关键词。").foregroundStyle(.secondary).padding() }
+                        if !searchQuery.isEmpty && !store.document.sections.contains(where: { s in s.entries.contains { store.document.matches(searchQuery, section: s, entry: $0) } }) { Text("未找到匹配条目，试试其他关键词。").foregroundStyle(.secondary).padding() }
                     }.padding(10)
-                }.id((selected ?? "all") + "|" + query)
+                }.id(selected ?? "all")
+                .onChange(of: searchQuery) { _, _ in proxy.scrollTo("profile.top", anchor: .top) }
+                }
                 if assistant { Divider(); assistantView.frame(width: compact ? 250 : 280) }
             }
             if !compact {
@@ -69,6 +74,11 @@ public struct ProfileWorkspaceView: View {
             }
             if !store.message.isEmpty { Text(store.message).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 8) }
         }.tint(Color(nsColor: .controlAccentColor)).buttonStyle(.borderless).background(Color(nsColor: .windowBackgroundColor))
+        .task(id: query) {
+            if query.isEmpty { searchQuery = ""; return }
+            do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+            searchQuery = query
+        }
         .alert("修改分类名称", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("分类名称", text: $categoryName)
             Button("取消", role: .cancel) { renaming = nil }
@@ -76,11 +86,11 @@ public struct ProfileWorkspaceView: View {
         }
     }
     private var visibleSectionIDs: [String] {
-        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             if let selected { return store.document.sections.filter { $0.id == selected }.map(\.id) }
             return store.document.sections.map(\.id)
         }
-        return store.document.sections.filter { section in section.entries.contains { store.document.matches(query, section: section, entry: $0) } }.map(\.id)
+        return store.document.sections.filter { section in section.entries.contains { store.document.matches(searchQuery, section: section, entry: $0) } }.map(\.id)
     }
     private func sectionBinding(_ id: String) -> Binding<ProfileSection> {
         Binding(get: { store.document.sections.first(where: { $0.id == id }) ?? ProfileSection(title: "") },
@@ -95,23 +105,23 @@ public struct ProfileWorkspaceView: View {
             }.padding(10)
             ScrollView {
                 VStack(spacing: 2) {
-                    Button { selected = nil } label: { Text("全部资料").frame(maxWidth: .infinity, alignment: .leading).padding(8) }.buttonStyle(.plain)
+                    Button { query = ""; searchQuery = ""; selected = nil } label: { Text("全部资料").frame(maxWidth: .infinity, minHeight: 30, alignment: .leading).padding(.horizontal, 8).contentShape(Rectangle()) }.buttonStyle(.plain)
                     ForEach(store.document.sections) { section in
                         HStack(spacing: 4) {
-                            Button { selected = section.id } label: {
-                                HStack(spacing: 4) { Text(section.title).lineLimit(1); Spacer(minLength: 2); Text("\(section.entries.count)").font(.caption).foregroundStyle(.tertiary) }
+                            Button { query = ""; searchQuery = ""; selected = section.id } label: {
+                                HStack(spacing: 4) { Text(section.title).lineLimit(1); Spacer(minLength: 2); Text("\(section.entries.count)").font(.caption).foregroundStyle(.tertiary) }.frame(maxWidth: .infinity, minHeight: 30, alignment: .leading).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                             Menu {
                                 Button("修改名称") { categoryName = section.title; renaming = section.id }
                                 Button("删除分类", role: .destructive) { removeSection(section.id) }
-                            } label: { Image(systemName: "ellipsis").font(.caption).foregroundStyle(.secondary) }.menuStyle(.borderlessButton).fixedSize().frame(width: 18)
-                        }.padding(.horizontal, 8).padding(.vertical, 7)
-                            .background(selected == section.id ? Color.primary.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            } label: { Image(systemName: "ellipsis").font(.caption).foregroundStyle(.secondary) }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Color(nsColor: .secondaryLabelColor)).fixedSize().frame(width: 18)
+                        }.padding(.horizontal, 8).padding(.vertical, 2)
+                            .background(selected == section.id ? Color(nsColor: .controlAccentColor).opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 6))
                             .contextMenu { Button("修改名称") { categoryName = section.title; renaming = section.id }; Button("删除分类", role: .destructive) { removeSection(section.id) } }
                     }
                 }.padding(.horizontal, 6)
             }
-        }.background(Color(nsColor: .underPageBackgroundColor))
+        }.background(Color(nsColor: .textBackgroundColor))
     }
     private func removeSection(_ id: String) {
         store.document.sections.removeAll { $0.id == id }
@@ -119,7 +129,7 @@ public struct ProfileWorkspaceView: View {
     }
     private func categoryCard(_ section: ProfileSection) -> some View {
         let fields = section.entries.flatMap(\.fields).filter { !$0.value.isEmpty }
-        return Button { selected = section.id } label: {
+        return Button { query = ""; searchQuery = ""; selected = section.id } label: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack { Text(section.title).font(.headline); Spacer(); Text("\(fields.count)").font(.subheadline.bold()).padding(.horizontal, 10).padding(.vertical, 5).background(Color.primary.opacity(0.06), in: Capsule()); Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }
                 Text(fields.isEmpty ? "暂无内容 · 前往设置添加" : fields.prefix(5).map(\.label).joined(separator: "、")).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
@@ -130,7 +140,7 @@ public struct ProfileWorkspaceView: View {
     }
     private func sectionView(_ section: Binding<ProfileSection>) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            if query.isEmpty || section.wrappedValue.entries.contains(where: { store.document.matches(query, section: section.wrappedValue, entry: $0) }) {
+            if searchQuery.isEmpty || section.wrappedValue.entries.contains(where: { store.document.matches(searchQuery, section: section.wrappedValue, entry: $0) }) {
                 HStack {
                     if compact { Text(section.wrappedValue.title).font(.headline) }
                     else { TextField("分类标题", text: section.title).font(.headline).textFieldStyle(.plain) }
@@ -142,7 +152,7 @@ public struct ProfileWorkspaceView: View {
                 }
                 if section.wrappedValue.entries.isEmpty { Text("暂无条目，点击右上角 + 添加。").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 12) }
                 ForEach(section.entries) { entry in
-                    if store.document.matches(query, section: section.wrappedValue, entry: entry.wrappedValue) { entryView(entry, section: section) }
+                    if store.document.matches(searchQuery, section: section.wrappedValue, entry: entry.wrappedValue) { entryView(entry, section: section) }
                 }
             }
         }.disabled(store.busy)

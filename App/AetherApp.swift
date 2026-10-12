@@ -133,7 +133,8 @@ import ProfileFeature
             if started { presentResourceScene() }
             return true
         }
-        if settings?.isVisible != true { route(.overview) }
+        if ProfileModule.shared.isVisible { ProfileModule.shared.show() }
+        else if settings?.isVisible != true { route(.overview) }
         return true
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

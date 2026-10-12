@@ -1,7 +1,26 @@
 import XCTest
+import AppKit
+import SwiftUI
 @testable import ProfileFeature
 
 final class ProfileTests: XCTestCase {
+    @MainActor func testCopyTextLayoutMeasurementDoesNotMutateLiveContainer() {
+        let representable = ProfileCopyText(value: "示例内容", label: "字段") {}
+        // Repeated sizing at different widths must not keep resizing the live text
+        // container, which can re-enter a hosting view's layout during searching.
+        let view = ProfileCopyText.CopyTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 20))
+        view.string = String(repeating: "可选择的长文本。", count: 100)
+        view.font = .systemFont(ofSize: 14)
+        let original = view.textContainer?.containerSize
+        // Use the same pure sizing method as the representable without a SwiftUI context.
+        for width in [CGFloat(180), 300, 500, 180] {
+            let size = representable.measuredSize(width: width, view: view)
+            XCTAssertTrue(size.height.isFinite)
+            XCTAssertGreaterThan(size.height, 20)
+        }
+        XCTAssertEqual(view.textContainer?.containerSize, original)
+        XCTAssertEqual(view.measuredHeights.count, 3)
+    }
     @MainActor func testAutosaveCoalescesEditsAndPreservesValidFile() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
