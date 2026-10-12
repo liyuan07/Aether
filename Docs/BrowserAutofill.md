@@ -12,7 +12,7 @@
 
 资料库持有一个 BrowserAutofill 控制器，由同一设置工作区与悬浮窗共享。浏览器操作使用独立 actor 执行 NSAppleScript，不堵塞主线程；Chrome、Edge、Brave 使用明确 Bundle ID。选择目标时记录窗口 ID、标签页 ID、完整 URL。之后所有执行都按 ID 定位并检查 URL，导航/关闭/刷新会中止。只允许 HTTP/HTTPS 页面，不自动启动浏览器、不读其他标签页。
 
-Aether 将现有分类与有序条目转换成 OpenJobAutofill `profileV2` 重复分类；字段用 custom 数组表示，避免重复名称相互覆盖。保留原值和日期精度，不写回资料、不更改用户记录排序。JavaScript 使用局部 runtime 适配器，不覆盖网页的 `chrome` 全局对象。页面运行会话有唯一 ID；每次轮询和回复属于固定会话。单次 Apple Event 的超时为八秒，避免选择页面长时间挂起；权限拒绝与超时分别显示指导。任务最长四分钟，AI 单次超时 45 秒。停止会向页面立即设置取消状态，释放资料引用；已经填入的值保留。
+Aether 将现有分类与有序条目转换成 OpenJobAutofill `profileV2` 重复分类；字段用 custom 数组表示，避免重复名称相互覆盖。保留原值和日期精度，不写回资料、不更改用户记录排序。JavaScript 使用局部 runtime 适配器，不覆盖网页的 `chrome` 全局对象。页面运行会话有唯一 ID；每次轮询和回复属于固定会话。单次 Apple Event 的超时为八秒，避免选择页面长时间挂起；权限拒绝与超时分别显示指导。任务最长四分钟，AI 单次超时 45 秒。停止会向页面设置取消状态，释放资料引用；已经填入的值保留。
 
 AI 默认关闭，开启后按需读取 SharedSupport 的服务配置提供者或资料助手独立配置。网页只将字段目录与控件结构排队，Aether 使用无缓存/无 Cookie 的原生 URLSession 发送，不跟随重定向；密钥与服务地址不进入 JavaScript、日志或资料导出。AI 响应只可引用当前目录中存在的 sourcePath，不接受生成的个人值。失败时返回本地规则兜底。元数据剔除当前值、附近正文、分组正文、网页 URL/标题；页面适配器在序列化前移除已知资料值、条目标题与现有输入值；Aether 在发送前再次移除已知值。资料面板由原生窗口提供，不在网页 DOM 中渲染完整资料。
 
@@ -34,3 +34,7 @@ AI 默认关闭，开启后按需读取 SharedSupport 的服务配置提供者�
 `swift test --package-path Packages/AetherKit`：所有测试使用虚构资料。BrowserAutofillTests 验证重复字段/经历与日期无损转换、资料值脱敏、AppleScript 字符串转义，以及 WKWebView 的真实 DOM 扫描、填写、颜色标记、未知项保留、月精度不补日、重复运行、清除标记不清空内容和未提交表单；另验证 AI 排队请求脱敏、取消阻止写入、取消后重跑、重复教育经历顺序和未匹配下拉保留原值。
 
 安装：`sh LaunchAether.command` 完成 Rust 与 Swift 测试、Release 构建、签名、本机安装、二进制一致性及唯一正式主进程核验。真实招聘网站、多显示器、未授权浏览器及真实 AI 供应商需要单独验收，不能用编译成功替代。
+
+## 2026-10-12 交付记录
+
+六项 BrowserAutofillTests 与完整 Swift/Rust 测试通过；Release 包含 arm64/x86_64。正式签名包含自动化 entitlement，`/Applications/Aether.app` 的主程序、NOTICE、许可证及全部填写引擎资源与构建产物逐字节一致，唯一主进程从正式安装路径运行。隔离资料库下的原生工作区布局与八秒连接超时提示已验收。Chrome 端到端填写尚待 macOS 自动化授权及浏览器 JavaScript 开关，不宣称已完成真实招聘网站或真实 AI 服务验收。正常资料未用于测试。
