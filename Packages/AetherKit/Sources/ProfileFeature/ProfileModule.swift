@@ -2,6 +2,10 @@ import AppKit
 import SwiftUI
 import SharedSupport
 
+private final class ProfileHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 private final class ProfilePanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -22,13 +26,14 @@ private final class ProfilePanel: NSPanel {
         tab?.orderOut(nil)
         if panel == nil {
             let window = ProfilePanel(contentRect: NSRect(x: 0, y: 0, width: 430, height: 680), styleMask: [.titled, .closable, .resizable, .utilityWindow, .nonactivatingPanel], backing: .buffered, defer: false)
-            window.title = "Aether · 求职资料"; window.contentView = NSHostingView(rootView: ProfileWorkspaceView(store: store, compact: true))
+            window.title = "Aether · 求职资料"; window.contentView = ProfileHostingView(rootView: ProfileWorkspaceView(store: store, compact: true))
             configure(window, minimum: NSSize(width: 340, height: 340))
             window.center(); restoreFrame(window, key: "profile.panel.frame")
             panel = window
         }
         fit(panel); panel?.makeKeyAndOrderFront(nil)
     }
+    public func hide() { panel?.orderOut(nil); tab?.orderOut(nil) }
     public func setAssistantVisible(_ visible: Bool) {
         guard let panel else { return }
         panel.minSize = NSSize(width: visible ? 640 : 340, height: 340)
@@ -37,11 +42,13 @@ private final class ProfilePanel: NSPanel {
     public func collapse() {
         guard let panel else { return }
         let screen = screen(for: panel) ?? NSScreen.main
+        // End editing/key focus before hiding a nonactivating floating panel.
+        panel.makeFirstResponder(nil)
         panel.orderOut(nil)
         if tab == nil {
             let window = ProfilePanel(contentRect: NSRect(x: 0, y: 0, width: 72, height: 112), styleMask: [.borderless, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
             window.title = "资料"; window.isMovableByWindowBackground = true; window.isOpaque = false; window.backgroundColor = .clear; window.hasShadow = true
-            window.contentView = NSHostingView(rootView: ProfileTabView())
+            window.contentView = ProfileHostingView(rootView: ProfileTabView())
             configure(window, minimum: NSSize(width: 54, height: 64)); window.maxSize = NSSize(width: 220, height: 320)
             tab = window
             if !restoreFrame(window, key: "profile.tab.frame"), let screen {

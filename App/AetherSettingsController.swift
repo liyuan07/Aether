@@ -63,6 +63,7 @@ import ProfileFeature
     func windowDidChangeOcclusionState(_ notification: Notification) { updatePortVisibility() }
     func windowDidMiniaturize(_ notification: Notification) { PortsModule.shared.setDetailsVisible(false) }
     func windowDidDeminiaturize(_ notification: Notification) { updatePortVisibility() }
+    func hideProfile() { if navigation.page == .profile { window?.orderOut(nil) } }
     var isVisible: Bool { window?.isVisible == true }
     func show(_ page: SharedSupport.SettingsPage) {
         navigation.page = page

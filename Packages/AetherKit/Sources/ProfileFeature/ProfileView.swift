@@ -28,7 +28,7 @@ public struct ProfileWorkspaceView: View {
                     Button("收起", systemImage: "sidebar.right") { ProfileModule.shared.collapse() }
                     Button("设置") { AppRouter.shared.send(.settings(.profile)) }
                 } else {
-                    Button("悬浮窗", systemImage: "rectangle.on.rectangle") { ProfileModule.shared.show() }
+                    Button("悬浮窗", systemImage: "rectangle.on.rectangle") { AppRouter.shared.send(.profile) }
                 }
                 Button { assistant.toggle(); if compact { ProfileModule.shared.setAssistantVisible(assistant) } } label: { Image(systemName: "sparkles") }.help("AI 助手")
             }.padding(16)

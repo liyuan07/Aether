@@ -84,7 +84,7 @@ import ProfileFeature
             ProfileModule.shared.store.importFile(URL(fileURLWithPath: CommandLine.arguments[index + 1]))
             settings?.show(.profile)
         }
-        if CommandLine.arguments.contains("--show-profile") { ProfileModule.shared.show() }
+        if CommandLine.arguments.contains("--show-profile") { settings?.hideProfile(); ProfileModule.shared.show() }
         if CommandLine.arguments.contains("--show-settings") { settings?.show(.general) }
     }
     private func presentResourceScene() {
@@ -104,7 +104,8 @@ import ProfileFeature
         }
     }
     private func route(_ route: AppRoute) {
-        if route == .profile, started { status?.hide(); ProfileModule.shared.show(); return }
+        if route == .profile, started { status?.hide(); settings?.hideProfile(); ProfileModule.shared.show(); return }
+        if route == .settings(.profile), started { ProfileModule.shared.hide() }
         let plan = AppRoutePolicy.plan(for: route, ready: started)
         if plan.capture_targets != 0 {
             ClipboardModule.shared.captureTarget(); ShortcutsModule.shared.captureTarget()
