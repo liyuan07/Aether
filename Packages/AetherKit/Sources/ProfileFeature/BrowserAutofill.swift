@@ -67,7 +67,9 @@ actor AutofillBrowserDriver {
         let result = script.executeAndReturnError(&error)
         if let error {
             let number = error[NSAppleScript.errorNumber] as? Int
-            if AppEnvironment.isResourceProfiling { NSLog("Aether browser script error code: %d", number ?? 0) }
+            if let profile = AppEnvironment.resourceProfile {
+                try? Data(String(number ?? 0).utf8).write(to: profile.directory.appendingPathComponent("browser-error-code.txt"), options: .atomic)
+            }
             if number == -1712 { throw ProfileError.message("浏览器连接超时，请确认目标浏览器已响应，再重新选择页面。首次使用时请处理系统的自动化权限提示。") }
             if number == -1743 { throw ProfileError.message("Aether 尚未获得浏览器自动化权限，请在“系统设置 → 隐私与安全性 → 自动化”中允许访问所选浏览器。") }
             // Do not include AppleScript diagnostics: they can contain injected profile values.
