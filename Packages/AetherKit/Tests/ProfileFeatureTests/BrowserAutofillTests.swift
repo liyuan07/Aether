@@ -190,6 +190,25 @@ final class BrowserAutofillTests: XCTestCase {
         XCTAssertEqual(blankMark as? String, "uncertain")
     }
 
+    @MainActor func testConnectionChecksModelResponseWithoutSendingProfileOrSaving() async throws {
+        func session() -> URLSession {
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [ConnectionTestProtocol.self]
+            return URLSession(configuration: config)
+        }
+        let c = AIServiceConfiguration(endpoint: "https://connection.example.test/valid", model: "draft-model", key: "draft-key")
+        try await ProfileAIConfiguration.testConnection(c, session: session())
+        for (path, expected) in [("empty", "空内容"), ("truncated", "返回不完整"), ("invalid", "响应格式不兼容"), ("unauthorized", "认证失败"), ("timeout", "连接超时")] {
+            do {
+                try await ProfileAIConfiguration.testConnection(AIServiceConfiguration(endpoint: "https://connection.example.test/" + path, model: c.model, key: c.key), session: session())
+                XCTFail("Must not accept " + path)
+            } catch {
+                XCTAssertTrue(error.localizedDescription.contains(expected))
+                XCTAssertFalse(error.localizedDescription.contains("private-provider-body"))
+            }
+        }
+    }
+
     func testNativeAITransportSendsRedactedMetadataAndRejectsBadResponses() async throws {
         let document = ProfileDocument(sections: [ProfileSection(title: "基本信息", entries: [ProfileEntry(title: "本人", fields: [ProfileField(label: "姓名", value: "虚构保密姓名")])])])
         let messages = AutofillPayload.redacted([["role":"system", "content":"识别表单字段"], ["role":"user", "content":"姓名 / 虚构保密姓名"]], document: document)
@@ -264,6 +283,45 @@ private final class AutofillMockProtocol: URLProtocol {
         }
         let statusCode = ["failure": 401, "missing": 404, "limited": 429][path] ?? 200
         let response = HTTPURLResponse(url: request.url!, statusCode: statusCode, httpVersion: "HTTP/1.1", headerFields: ["Content-Type":"application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(raw.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+private final class ConnectionTestProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "connection.example.test" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer draft-key")
+        var data = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream {
+            stream.open(); defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 1024)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                data.append(contentsOf: buffer.prefix(count))
+            }
+        }
+        let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        XCTAssertEqual(body?["model"] as? String, "draft-model")
+        XCTAssertEqual(body?["messages"] as? [[String: String]], [["role": "user", "content": "This is a connection test. Reply with OK."]])
+        XCTAssertEqual(Set(body?.keys.map { $0 } ?? []), Set(["model", "messages", "temperature"]))
+        let path = request.url!.path.split(separator: "/").first.map(String.init) ?? ""
+        if path == "timeout" {
+            client?.urlProtocol(self, didFailWithError: URLError(.timedOut)); return
+        }
+        let raw: String
+        switch path {
+        case "empty": raw = #"{"choices":[{"finish_reason":"stop","message":{"content":" "}}]}"#
+        case "truncated": raw = #"{"choices":[{"finish_reason":"length","message":{"content":"O"}}]}"#
+        case "invalid", "unauthorized": raw = "private-provider-body"
+        default: raw = #"{"choices":[{"finish_reason":"stop","message":{"content":"OK"}}]}"#
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: path == "unauthorized" ? 401 : 200, httpVersion: "HTTP/1.1", headerFields: [:])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(raw.utf8))
         client?.urlProtocolDidFinishLoading(self)

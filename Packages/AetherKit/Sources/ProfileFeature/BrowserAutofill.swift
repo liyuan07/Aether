@@ -269,8 +269,8 @@ enum AutofillAI {
             throw ProfileError.message(reason)
         }
         guard
-              let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any], let choices = raw["choices"] as? [[String: Any]],
-              let choice = choices.first, choice["finish_reason"] as? String == "stop", let message = choice["message"] as? [String: Any], let content = message["content"] as? String else { throw ProfileError.message("AI 字段识别失败。") }
+              let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let choices = raw["choices"] as? [[String: Any]],
+              let choice = choices.first, choice["finish_reason"] as? String == "stop", let message = choice["message"] as? [String: Any], let content = message["content"] as? String else { throw ProfileError.message("AI 返回不完整或响应格式不兼容，请检查模型是否支持 Chat Completions。") }
         return content
     }
 }

@@ -47,6 +47,24 @@ enum ProfileAIUse: String, CaseIterable, Identifiable {
         defaults.set(config.model, forKey: use.prefix + ".model")
         defaults.set(true, forKey: use.prefix + ".independent")
     }
+    static func testConnection(_ draft: AIServiceConfiguration, session: URLSession? = nil) async throws {
+        try Task.checkCancellation()
+        let config = try validated(draft)
+        do {
+            let content = try await AutofillAI.complete(messages: [
+                ["role": "user", "content": "This is a connection test. Reply with OK."]
+            ], configuration: config, session: session)
+            try Task.checkCancellation()
+            guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ProfileError.message("模型返回了空内容，请检查模型是否支持 Chat Completions。")
+            }
+        } catch let error as URLError {
+            if error.code == .cancelled { throw CancellationError() }
+            if error.code == .timedOut { throw ProfileError.message("连接超时，请检查服务地址与网络后重试。") }
+            throw ProfileError.message("无法连接 AI 服务，请检查服务地址、网络或证书。")
+        }
+    }
+
     static func validated(_ config: AIServiceConfiguration) throws -> AIServiceConfiguration {
         let value = config.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
         let model = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
