@@ -105,6 +105,58 @@ final class BrowserAutofillTests: XCTestCase {
         XCTAssertEqual(unknown as? String, "")
     }
 
+    @MainActor func testExpandedAliasesFillInBothDirectionsAndKeepSemanticBoundaries() async throws {
+        let groups: [(String, [(String, String)])] = [
+            ("基本信息", [("联系方式", "电话号码"), ("邮箱", "电子邮件地址"), ("姓名", "中文全名"), ("国籍", "Nationality"), ("现居住详细地址", "现住地址")]),
+            ("教育经历", [("学校名称", "就读院校"), ("专业名称", "学习专业"), ("学院名称", "所在院系"), ("专业课程", "主要课程"), ("学位", "学位名称")]),
+            ("工作经历", [("单位名称", "雇主名称"), ("职位名称", "Job Title"), ("部门", "所属部门"), ("工作内容", "岗位职责"), ("工作成果", "工作成就")]),
+            ("项目经历", [("项目名称", "参与项目名称"), ("项目内容", "项目简介"), ("本人职责", "项目分工"), ("项目成果", "项目主要成果"), ("项目链接", "作品网址")]),
+            ("奖惩情况", [("奖惩名称", "获奖名称"), ("颁奖单位", "颁奖机构"), ("奖励等级", "获奖级别")]),
+            ("证书技能", [("证书", "职业资格证书名称"), ("证书编号", "证书注册号"), ("证书颁发单位", "颁证机构")])
+        ]
+        let config = WKWebViewConfiguration(); config.websiteDataStore = .nonPersistent()
+        let page = WKWebView(frame: CGRect(x: 0, y: 0, width: 900, height: 900), configuration: config)
+        for (category, pairs) in groups {
+            for reverse in [false, true] {
+                let labels = pairs.map { reverse ? $0.0 : $0.1 }
+                let html = "<h2>" + category + "</h2>" + labels.enumerated().map { i, label in
+                    "<div class='form-item'><label for='f\(i)'>\(label)</label><input id='f\(i)'></div>"
+                }.joined()
+                page.loadHTMLString(html, baseURL: URL(string: "https://fixture.example.test"))
+                for _ in 0..<100 {
+                    try await Task.sleep(for: .milliseconds(20))
+                    if !page.isLoading, (try? await page.evaluateJavaScript("document.querySelector('label').textContent")) as? String == labels.first { break }
+                }
+                let fields = pairs.enumerated().map { i, pair in ProfileField(label: reverse ? pair.1 : pair.0, value: "虚构字段值\(i)") }
+                let document = ProfileDocument(sections: [ProfileSection(title: category, entries: [ProfileEntry(title: category, fields: fields)])])
+                _ = try await page.evaluateJavaScript(AutofillPayload.script(document: document, run: UUID().uuidString, ai: false))
+                for _ in 0..<160 {
+                    try await Task.sleep(for: .milliseconds(20))
+                    if (try await page.evaluateJavaScript("window.__AETHER_AUTOFILL__.done")) as? Bool == true { break }
+                }
+                let values = try await page.evaluateJavaScript("Array.from(document.querySelectorAll('input')).map(e=>e.value)")
+                XCTAssertEqual(values as? [String], fields.map(\.value), "\(category), reverse=\(reverse)")
+            }
+        }
+        let traps = ["紧急联系人电话号码", "证明人联系电话", "固定电话", "期望月薪", "专业类型", "最高全日制学历"]
+        let html = "<h2>基本信息</h2>" + traps.enumerated().map { i, label in
+            "<div class='form-item'><label for='trap\(i)'>\(label)</label><input id='trap\(i)'></div>"
+        }.joined()
+        page.loadHTMLString(html, baseURL: URL(string: "https://fixture.example.test"))
+        for _ in 0..<100 {
+            try await Task.sleep(for: .milliseconds(20))
+            if !page.isLoading, (try? await page.evaluateJavaScript("!!document.querySelector('#trap0')")) as? Bool == true { break }
+        }
+        let document = ProfileDocument(sections: [ProfileSection(title: "基本信息", entries: [ProfileEntry(title: "本人", fields: [ProfileField(label: "手机号码", value: "00012345678"), ProfileField(label: "期望年收入", value: "12万"), ProfileField(label: "专业名称", value: "示例专业"), ProfileField(label: "最高学历", value: "示例学历")])])])
+        _ = try await page.evaluateJavaScript(AutofillPayload.script(document: document, run: "alias-boundaries", ai: false))
+        for _ in 0..<160 {
+            try await Task.sleep(for: .milliseconds(20))
+            if (try await page.evaluateJavaScript("window.__AETHER_AUTOFILL__.done")) as? Bool == true { break }
+        }
+        let values = try await page.evaluateJavaScript("Array.from(document.querySelectorAll('input')).map(e=>e.value)")
+        XCTAssertEqual(values as? [String], Array(repeating: "", count: traps.count))
+    }
+
     @MainActor func testServiceAddressNormalizationAndValidation() throws {
         for (base, expected) in [("https://fixture.example.test", "https://fixture.example.test/v1/chat/completions"), ("https://fixture.example.test/v1/", "https://fixture.example.test/v1/chat/completions"), ("http://localhost:1234/v1/chat/completions", "http://localhost:1234/v1/chat/completions")] {
             let result = try ProfileAIConfiguration.validated(AIServiceConfiguration(endpoint: base, model: " demo ", key: ""))
