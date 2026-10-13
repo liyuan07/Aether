@@ -71,6 +71,8 @@ actor AutofillBrowserDriver {
                 try? Data(String(number ?? 0).utf8).write(to: profile.directory.appendingPathComponent("browser-error-code.txt"), options: .atomic)
             }
             if number == -1712 { throw ProfileError.message("浏览器连接超时，请确认目标浏览器已响应，再重新选择页面。首次使用时请处理系统的自动化权限提示。") }
+            // Chromium reports kJavaScriptUnsupported as 12. It is distinct from macOS automation denial.
+            if number == 12 { throw ProfileError.message("浏览器尚未允许 Apple 事件中的 JavaScript。请在浏览器菜单“显示 → 开发者”中勾选该项，再开始填写。") }
             if number == -1743 { throw ProfileError.message("Aether 尚未获得浏览器自动化权限，请在“系统设置 → 隐私与安全性 → 自动化”中允许访问所选浏览器。") }
             // Do not include AppleScript diagnostics: they can contain injected profile values.
             throw ProfileError.message("无法操作目标页面。请保持原标签页打开，允许 Aether 的“自动化”权限，并在浏览器菜单“查看 → 开发者”中启用“允许来自 Apple 事件的 JavaScript”。页面跳转后请重新选择目标。")
