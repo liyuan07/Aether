@@ -37,4 +37,10 @@ AI 默认关闭，开启后按需读取 SharedSupport 的服务配置提供者�
 
 ## 2026-10-12 交付记录
 
-七项 BrowserAutofillTests 与完整 Swift/Rust 测试通过；Release 包含 arm64/x86_64。正式签名包含自动化 entitlement，`/Applications/Aether.app` 的主程序、NOTICE、许可证及全部填写引擎资源与构建产物逐字节一致，唯一主进程从正式安装路径运行。隔离资料库下的原生工作区布局与八秒连接超时提示已验收。Chrome 端到端填写尚待 macOS 自动化授权及浏览器 JavaScript 开关，不宣称已完成真实招聘网站或真实 AI 服务验收。正常资料未用于测试。
+七项 BrowserAutofillTests 与完整 Swift/Rust 测试通过；Release 包含 arm64/x86_64。正式签名包含自动化 entitlement，`/Applications/Aether.app` 的主程序、NOTICE、许可证及全部填写引擎资源与构建产物逐字节一致，唯一主进程从正式安装路径运行。隔离资料库下的原生工作区布局与八秒连接超时提示已验收。Chrome 端到端验收见下方记录。正常资料未用于测试。
+
+## 2026-10-13 Chrome 实机验收
+
+用户授予 macOS 自动化权限并开启 Chrome 的 Apple 事件 JavaScript 开关后，使用正式安装的 Aether、仓库内隔离资料库及本机 HTTP 夹具完成端到端验收。虚构姓名、邮箱和性别正确填写，未知字段保留空值并标记待处理，表单始终显示未提交。清除标记保留已填内容；切换其他标签页仍只填写选定标签；选定标签导航到新 URL 后拒绝继续，重新选择后恢复填写。
+
+AI 验收使用本机模拟服务，通过真实 Chrome 页面、原生 URLSession、目录 sourcePath 响应及页面写入的完整链路；请求记录仅包含元数据检查结果，未含虚构资料值或页面 URL。将服务响应延迟十五秒后点击停止，延迟返回未写入空表单，随后重新启动填写成功。正常资料库和真实模型服务未用于测试；Edge、Brave、真实招聘网站及复杂控件仍需分别验收。
