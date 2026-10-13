@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 public struct ProfileOperation: Decodable {
     public var action: String
@@ -51,22 +50,6 @@ public struct ProfileAIReply: Decodable {
 }
 final class ProfileRedirectBlocker: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
-}
-public enum ProfileKeychain {
-    private static func query(account: String) -> [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.liyuan.aether.profile-ai", kSecAttrAccount as String: account] }
-    public static func read(account: String = "api-key") -> String {
-        var q = query(account: account); q[kSecReturnData as String] = true; var result: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return "" }
-        return String(decoding: data, as: UTF8.self)
-    }
-    public static func save(_ value: String, account: String = "api-key") throws {
-        let q = query(account: account)
-        if value.isEmpty { let status = SecItemDelete(q as CFDictionary); guard status == errSecSuccess || status == errSecItemNotFound else { throw ProfileError.message("无法移除钥匙串密钥。") }; return }
-        let attrs = [kSecValueData as String: Data(value.utf8)]
-        let status = SecItemUpdate(q as CFDictionary, attrs as CFDictionary)
-        if status == errSecItemNotFound { var add = q; add.merge(attrs) { _, new in new }; add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly; guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { throw ProfileError.message("无法保存钥匙串密钥。") } }
-        else if status != errSecSuccess { throw ProfileError.message("无法更新钥匙串密钥。") }
-    }
 }
 public enum ProfileAssistant {
     public static func edit(document: ProfileDocument, instruction: String, endpoint: String, model: String, key: String, session injectedSession: URLSession? = nil) async throws -> ProfileAIReply {

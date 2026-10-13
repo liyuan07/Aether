@@ -167,7 +167,7 @@ final class BrowserAutofillTests: XCTestCase {
             XCTAssertThrowsError(try ProfileAIConfiguration.validated(AIServiceConfiguration(endpoint: base, model: "demo", key: "")))
         }
         XCTAssertNotEqual(ProfileAIUse.assistant.prefix, ProfileAIUse.autofill.prefix)
-        XCTAssertNotEqual(ProfileAIUse.assistant.account, ProfileAIUse.autofill.account)
+        XCTAssertNotEqual(ProfileCredentialStore(directory: URL(fileURLWithPath: "/synthetic")).file(for: .assistant), ProfileCredentialStore(directory: URL(fileURLWithPath: "/synthetic")).file(for: .autofill))
     }
 
     @MainActor func testAIQueueContainsMetadataOnlyAndCancelPreventsWrites() async throws {

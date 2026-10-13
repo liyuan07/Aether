@@ -45,7 +45,7 @@ private struct ProfileAIServiceEditor: View {
                 SecureField("本机无鉴权服务可留空", text: $key).textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier(use.prefix + ".key").disabled(testing)
             }
-            Text("支持兼容 Chat Completions 的接口，可填根地址、/v1 地址或完整接口地址。密钥保存在系统钥匙串。")
+            Text("支持兼容 Chat Completions 的接口，可填根地址、/v1 地址或完整接口地址。密钥保存在本机文件，无需系统密码。")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button("保存设置") {

@@ -18,7 +18,7 @@ let package = Package(
         .target(name: "SharedSupport", dependencies: ["CAetherCore"]),
         .target(name: "WhatPortCore", dependencies: ["CAetherCore", "SharedSupport"]),
         .target(name: "WhatPortIOKit", dependencies: ["WhatPortCore"], linkerSettings: [.linkedFramework("IOKit")]),
-        .target(name: "ProfileFeature", dependencies: ["SharedSupport"], resources: [.process("Resources")]),
+        .target(name: "ProfileFeature", dependencies: ["SharedSupport", "RustCore"], resources: [.process("Resources")]),
         .testTarget(name: "ProfileFeatureTests", dependencies: ["ProfileFeature"]),
         .target(name: "PortsFeature", dependencies: ["SharedSupport", "WhatPortCore", "WhatPortIOKit", "CAetherCore"]),
         .testTarget(name: "WhatPortCoreTests", dependencies: ["WhatPortCore", "WhatPortIOKit"]),
