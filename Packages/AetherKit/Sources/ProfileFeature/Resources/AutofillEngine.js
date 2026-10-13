@@ -1361,7 +1361,7 @@
 
   function normalizeFieldLabelText(value, maxLength = 90) {
     return normalizeText(value, maxLength)
-      .replace(/^[*＊•\s]+/, "")
+      .replace(/^[*＊•\s]+|[*＊•\s]+$/g, "")
       .replace(/[:：]\s*$/, "")
       .replace(/^(请输入|请选择|请填写|请写明|点击选择)\s*/, "")
       .replace(/\s*(请输入|请选择|点击选择|选择)$/, "")
@@ -4626,7 +4626,7 @@
 
     const mapped = [];
     for (const [key, aliases] of Object.entries(PROFILE_LABEL_ALIASES)) {
-      if (normalizeMatchKey(key) === base || key === normalized) {
+      if ([key, ...aliases].some(label => normalizeMatchKey(label) === base)) {
         mapped.push(key, ...aliases);
       }
     }
@@ -4659,7 +4659,7 @@
 
     const explicitLabel = normalizeFieldLabelText(fieldLabel || field.label || "");
     if (explicitLabel && !isGenericFieldLabel(explicitLabel) && !isOptionOnlyLabel(explicitLabel)) {
-      const labelAliases = [entry.label, ...(PROFILE_LABEL_ALIASES[entry.label] || [])];
+      const labelAliases = buildCandidateLabels(entry.label, entry.category);
       if (!labelAliases.some(label => textMatchScore(explicitLabel, label) > 0)) return 0;
     }
     const familyScoped = isFamilyScopedField(field, fieldLabel, fieldCategory);
@@ -5813,19 +5813,25 @@
       return "";
     }
 
-    const parent = element.closest("label") || element.parentElement;
-    const siblings = [];
-    if (parent) {
-      siblings.push(getElementText(parent));
-      if (parent.nextElementSibling) {
-        siblings.push(getElementText(parent.nextElementSibling));
-      }
-      if (parent.previousElementSibling) {
-        siblings.push(getElementText(parent.previousElementSibling));
-      }
+    const explicit = element.getAttribute("aria-label");
+    if (explicit) return normalizeText(explicit, 120);
+    // A choice's label belongs to that option, never its neighbouring option.
+    const labels = element.labels ? Array.from(element.labels) : [];
+    if (labels.length) return normalizeText(labels.map(getElementText).join(" "), 120);
+    const wrappingLabel = element.closest("label");
+    if (wrappingLabel) return normalizeText(getElementText(wrappingLabel), 120);
+    const texts = [];
+    for (let node = element.nextSibling; node; node = node.nextSibling) {
+      if (node.nodeType === Node.ELEMENT_NODE &&
+          (node.matches("input,label,[role='radio'],[role='checkbox']") ||
+           node.querySelector("input,[role='radio'],[role='checkbox']"))) break;
+      texts.push(node.textContent || "");
     }
-
-    return normalizeText(siblings.filter(Boolean).join(" "), 120);
+    const adjacent = normalizeText(texts.join(" "), 120);
+    if (adjacent) return adjacent;
+    const parent = element.parentElement;
+    return parent && parent.querySelectorAll("input,[role='radio'],[role='checkbox']").length === 1
+      ? normalizeText(getElementText(parent), 120) : "";
   }
 
   function normalizeChoiceLabel(value) {

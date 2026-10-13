@@ -53,14 +53,14 @@ final class ProfileRedirectBlocker: NSObject, URLSessionTaskDelegate, @unchecked
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
 }
 public enum ProfileKeychain {
-    private static var query: [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.liyuan.aether.profile-ai", kSecAttrAccount as String: "api-key"] }
-    public static func read() -> String {
-        var q = query; q[kSecReturnData as String] = true; var result: CFTypeRef?
+    private static func query(account: String) -> [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.liyuan.aether.profile-ai", kSecAttrAccount as String: account] }
+    public static func read(account: String = "api-key") -> String {
+        var q = query(account: account); q[kSecReturnData as String] = true; var result: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return "" }
         return String(decoding: data, as: UTF8.self)
     }
-    public static func save(_ value: String) throws {
-        let q = query
+    public static func save(_ value: String, account: String = "api-key") throws {
+        let q = query(account: account)
         if value.isEmpty { let status = SecItemDelete(q as CFDictionary); guard status == errSecSuccess || status == errSecItemNotFound else { throw ProfileError.message("无法移除钥匙串密钥。") }; return }
         let attrs = [kSecValueData as String: Data(value.utf8)]
         let status = SecItemUpdate(q as CFDictionary, attrs as CFDictionary)

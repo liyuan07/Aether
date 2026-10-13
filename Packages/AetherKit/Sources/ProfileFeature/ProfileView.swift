@@ -12,11 +12,6 @@ public struct ProfileWorkspaceView: View {
     @State private var instruction = ""
     @State private var conversation = ""
     @State private var answer = "用自然语言添加、更新或整理资料。"
-    @State private var showConfig = false
-    @State private var endpoint = AppEnvironment.appDefaults.string(forKey: "profileAI.endpoint") ?? ""
-    @State private var model = AppEnvironment.appDefaults.string(forKey: "profileAI.model") ?? ""
-    @State private var key = ""
-    @State private var reuseService = AppEnvironment.appDefaults.object(forKey: "profileAI.reuse") as? Bool ?? true
     @State private var versionDetail: String?
     @State private var renaming: String?
     @State private var categoryName = ""
@@ -183,19 +178,7 @@ public struct ProfileWorkspaceView: View {
     }
     private var assistantView: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack { Label("AI 编辑", systemImage: "sparkles").font(.headline); Spacer(); Button { showConfig.toggle(); if showConfig { key = ProfileKeychain.read() } } label: { Image(systemName: "gearshape") } }
-            if showConfig {
-                Toggle("复用提示词优化服务", isOn: $reuseService).onChange(of: reuseService) { _, value in AppEnvironment.appDefaults.set(value, forKey: "profileAI.reuse") }
-                if reuseService { Text("地址、模型和密钥跟随提示词优化设置；编辑规则独立。").font(.caption).foregroundStyle(.secondary) }
-                else {
-                TextField("Chat Completions 完整接口 URL", text: $endpoint)
-                TextField("模型名称", text: $model)
-                SecureField("API Key（系统钥匙串）", text: $key)
-                Button("保存 API 设置") {
-                    do { try ProfileKeychain.save(key); AppEnvironment.appDefaults.set(endpoint, forKey: "profileAI.endpoint"); AppEnvironment.appDefaults.set(model, forKey: "profileAI.model"); showConfig = false; answer = "API 设置已保存。" } catch { answer = error.localizedDescription }
-                }
-                }
-            }
+            HStack { Label("AI 补充资料", systemImage: "sparkles").font(.headline); Spacer(); Button("模型设置") { AppRouter.shared.send(.settings(.profile)) } }
             Text("发送时会将当前资料和请求发送到你配置的服务。密钥不进入导出文件或 Git。").font(.caption).foregroundStyle(.secondary)
             ScrollView { Text(answer).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
             TextEditor(text: $instruction).frame(height: 100).overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
@@ -229,11 +212,7 @@ public struct ProfileWorkspaceView: View {
         Task { @MainActor in
             defer { store.busy = false }
             do {
-                let config: AIServiceConfiguration
-                if reuseService {
-                    guard let provider = AIServiceProvider.configuration else { throw ProfileError.message("提示词服务未就绪。") }
-                    config = try provider()
-                } else { config = AIServiceConfiguration(endpoint: endpoint, model: model, key: ProfileKeychain.read()) }
+                let config = try ProfileAIConfiguration.configuration(for: .assistant)
                 let reply = try await ProfileAssistant.edit(document: snapshot, instruction: request, endpoint: config.endpoint, model: config.model, key: config.key)
                 guard store.document == snapshot else { throw ProfileError.message("资料在请求期间发生变化，请重新发送。") }
                 if let question = reply.question, !question.isEmpty { answer = question; conversation = request + "\n助手：" + question }

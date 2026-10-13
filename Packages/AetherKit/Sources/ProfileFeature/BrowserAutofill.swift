@@ -22,7 +22,9 @@ struct AutofillSnapshot: Decodable {
     var result: Result?
     var state: State?
     var requests: [Request]
-    struct Result: Decodable { var ok: Bool; var filled: Int?; var failed: Int?; var skipped: Int?; var reason: String? }
+    struct Result: Decodable { var ok: Bool; var filled: Int?; var failed: Int?; var skipped: Int?; var reason: String?; var aiUsage: AIUsage?
+        struct AIUsage: Decodable { var message: String? }
+    }
     struct State: Decodable {
         var autofillProgress: Progress?
         struct Progress: Decodable { var stage: String?; var detail: String?; var percent: Int? }
@@ -177,6 +179,7 @@ struct AutofillPayload {
             do {
                 let script = try AutofillPayload.script(document: document, run: run, ai: useAI && configuration != nil)
                 _ = try await driver.execute(script, browser: browser, target: target)
+                var aiFailure = ""
                 let deadline = Date().addingTimeInterval(240)
                 while Date() < deadline {
                     try Task.checkCancellation()
@@ -187,7 +190,10 @@ struct AutofillPayload {
                           let snapshot = try? JSONDecoder().decode(AutofillSnapshot.self, from: data), snapshot.run == run else { throw ProfileError.message("页面已刷新或填写会话丢失，请重新选择页面。") }
                     if snapshot.done {
                         let r = snapshot.result
-                        if r?.ok == true { status = "已填写 \(r?.filled ?? 0) 项，待处理 \((r?.failed ?? 0) + (r?.skipped ?? 0)) 项。请检查绿色与橙色标记后手动提交。" }
+                        if r?.ok == true { status = "已填写 \(r?.filled ?? 0) 项，待处理 \((r?.failed ?? 0) + (r?.skipped ?? 0)) 项。请检查绿色与橙色标记后手动提交。"
+                            if !aiFailure.isEmpty { status += " AI 未完成：" + aiFailure }
+                            else if let aiStatus = r?.aiUsage?.message { status += " " + aiStatus }
+                        }
                         else { status = "本页未完成自动填写，请检查橙色标记并手动处理。" }
                         progress = 100; return
                     }
@@ -202,7 +208,11 @@ struct AutofillPayload {
                             do {
                                 let content = try await AutofillAI.complete(messages: AutofillPayload.redacted(request.messages, document: document), configuration: configuration)
                                 reply = ["ok": true, "content": content]
-                            } catch { try Task.checkCancellation() }
+                            } catch {
+                                try Task.checkCancellation()
+                                aiFailure = error is URLError ? "连接失败或超时，请检查服务地址与网络。" : error.localizedDescription
+                                reply = ["ok": false, "error": aiFailure]
+                            }
                         }
                         let json = String(decoding: try JSONSerialization.data(withJSONObject: reply), as: UTF8.self)
                         _ = try await driver.execute("if(window.__AETHER_AUTOFILL__?.run === \(AutofillPayload.jsonString(run))) window.__AETHER_AUTOFILL__.reply(\(AutofillPayload.jsonString(request.id)),\(json)); 'OK'", browser: browser, target: target)
@@ -247,7 +257,18 @@ enum AutofillAI {
         let config = URLSessionConfiguration.ephemeral; config.urlCache = nil; config.httpCookieStorage = nil
         let session = injectedSession ?? URLSession(configuration: config); defer { session.invalidateAndCancel() }
         let (data, response) = try await session.data(for: request, delegate: AutofillRedirectBlocker())
-        guard let response = response as? HTTPURLResponse, response.statusCode == 200,
+        guard let http = response as? HTTPURLResponse else { throw ProfileError.message("AI 服务未返回有效响应。") }
+        guard http.statusCode == 200 else {
+            let reason: String
+            switch http.statusCode {
+            case 401, 403: reason = "AI 认证失败，请检查 API 密钥与模型权限。"
+            case 404: reason = "AI 接口或模型不存在，请检查服务地址与模型名称。"
+            case 429: reason = "AI 服务限流或额度不足，请检查服务额度。"
+            default: reason = "AI 服务请求失败（HTTP \(http.statusCode)）。"
+            }
+            throw ProfileError.message(reason)
+        }
+        guard
               let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any], let choices = raw["choices"] as? [[String: Any]],
               let choice = choices.first, choice["finish_reason"] as? String == "stop", let message = choice["message"] as? [String: Any], let content = message["content"] as? String else { throw ProfileError.message("AI 字段识别失败。") }
         return content

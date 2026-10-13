@@ -22,7 +22,7 @@ private final class ProfilePanel: NSPanel {
         super.init()
         displayObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.fitVisibleWindows() } }
     }
-    public func settings() -> some View { ProfileWorkspaceView(store: store) }
+    public func settings() -> some View { ProfileSettingsView(store: store) }
     public func show() {
         let edgeScreen = tab?.isVisible == true ? tab.flatMap { screen(for: $0) } : nil
         let edgeY = tab?.frame.midY

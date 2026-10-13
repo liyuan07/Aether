@@ -73,6 +73,51 @@ final class BrowserAutofillTests: XCTestCase {
         let name = try await page.evaluateJavaScript("document.querySelector('#name').value")
         XCTAssertEqual(name as? String, "示例甲")
     }
+    @MainActor func testAliasLabelsRequiredSuffixAndChoices() async throws {
+        let config = WKWebViewConfiguration(); config.websiteDataStore = .nonPersistent()
+        let page = WKWebView(frame: CGRect(x: 0, y: 0, width: 900, height: 700), configuration: config)
+        page.loadHTMLString("""
+        <h2>个人基本信息</h2>
+        <div class="form-item"><label for="phone">手机号码＊</label><input id="phone"></div>
+        <div class="form-item"><label for="country">国籍/地区*</label><select id="country"><option value="">请选择</option><option>测试国</option></select></div>
+        <div class="form-item"><span class="form-label">性别*</span><label><input id="male" name="gender" type="radio" value="M">男</label><label><input id="female" name="gender" type="radio" value="F">女</label></div>
+        <div class="form-item"><label for="unknown">紧急联系人电话</label><input id="unknown"></div>
+        """, baseURL: URL(string: "https://fixture.hotjob.cn"))
+        for _ in 0..<100 {
+            try await Task.sleep(for: .milliseconds(50))
+            if !page.isLoading, (try? await page.evaluateJavaScript("!!document.querySelector('#phone')")) as? Bool == true { break }
+        }
+        let document = ProfileDocument(sections: [ProfileSection(title: "基本信息", entries: [ProfileEntry(title: "本人", fields: [ProfileField(label: "联系方式", value: "00012345678"), ProfileField(label: "国家", value: "测试国"), ProfileField(label: "性别", value: "女")])])])
+        _ = try await page.evaluateJavaScript(AutofillPayload.script(document: document, run: "alias-fixture", ai: false))
+        for _ in 0..<160 {
+            try await Task.sleep(for: .milliseconds(50))
+            if (try await page.evaluateJavaScript("window.__AETHER_AUTOFILL__.done")) as? Bool == true { break }
+        }
+        let phone = try await page.evaluateJavaScript("document.querySelector('#phone').value")
+        let country = try await page.evaluateJavaScript("document.querySelector('#country').value")
+        let male = try await page.evaluateJavaScript("document.querySelector('#male').checked")
+        let female = try await page.evaluateJavaScript("document.querySelector('#female').checked")
+        let unknown = try await page.evaluateJavaScript("document.querySelector('#unknown').value")
+        XCTAssertEqual(phone as? String, "00012345678")
+        XCTAssertEqual(country as? String, "测试国")
+        XCTAssertEqual(male as? Bool, false)
+        XCTAssertEqual(female as? Bool, true)
+        XCTAssertEqual(unknown as? String, "")
+    }
+
+    @MainActor func testServiceAddressNormalizationAndValidation() throws {
+        for (base, expected) in [("https://fixture.example.test", "https://fixture.example.test/v1/chat/completions"), ("https://fixture.example.test/v1/", "https://fixture.example.test/v1/chat/completions"), ("http://localhost:1234/v1/chat/completions", "http://localhost:1234/v1/chat/completions")] {
+            let result = try ProfileAIConfiguration.validated(AIServiceConfiguration(endpoint: base, model: " demo ", key: ""))
+            XCTAssertEqual(result.endpoint, expected)
+            XCTAssertEqual(result.model, "demo")
+        }
+        for base in ["http://remote.example.test", "https://user:password@fixture.example.test", "https://fixture.example.test?secret=1", "https://fixture.example.test/#fragment"] {
+            XCTAssertThrowsError(try ProfileAIConfiguration.validated(AIServiceConfiguration(endpoint: base, model: "demo", key: "")))
+        }
+        XCTAssertNotEqual(ProfileAIUse.assistant.prefix, ProfileAIUse.autofill.prefix)
+        XCTAssertNotEqual(ProfileAIUse.assistant.account, ProfileAIUse.autofill.account)
+    }
+
     @MainActor func testAIQueueContainsMetadataOnlyAndCancelPreventsWrites() async throws {
         let config = WKWebViewConfiguration(); config.websiteDataStore = .nonPersistent()
         let page = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600), configuration: config)
@@ -157,6 +202,15 @@ final class BrowserAutofillTests: XCTestCase {
         let c = AIServiceConfiguration(endpoint: "https://fixture.example.test/valid", model: "fixture-model", key: "fixture-key")
         let content = try await AutofillAI.complete(messages: messages, configuration: c, session: session())
         XCTAssertEqual(content, "{\"mappings\":[]}")
+        for (path, expected) in [("failure", "AI 认证失败"), ("missing", "AI 接口或模型不存在"), ("limited", "AI 服务限流或额度不足")] {
+            do {
+                _ = try await AutofillAI.complete(messages: messages, configuration: AIServiceConfiguration(endpoint: "https://fixture.example.test/" + path, model: c.model, key: c.key), session: session())
+                XCTFail("Must report service failure")
+            } catch {
+                XCTAssertTrue(error.localizedDescription.contains(expected))
+                XCTAssertFalse(error.localizedDescription.contains("服务私密错误正文"))
+            }
+        }
         for path in ["truncated", "invalid", "failure"] {
             do {
                 _ = try await AutofillAI.complete(messages: messages, configuration: AIServiceConfiguration(endpoint: "https://fixture.example.test/" + path, model: c.model, key: c.key), session: session())
@@ -205,10 +259,11 @@ private final class AutofillMockProtocol: URLProtocol {
         switch path {
         case "valid": raw = #"{"choices":[{"finish_reason":"stop","message":{"content":"{\"mappings\":[]}"}}]}"#
         case "truncated": raw = #"{"choices":[{"finish_reason":"length","message":{"content":"{}"}}]}"#
-        case "failure": raw = #"{"error":"服务私密错误正文"}"#
+        case "failure", "missing", "limited": raw = #"{"error":"服务私密错误正文"}"#
         default: raw = "not JSON"
         }
-        let response = HTTPURLResponse(url: request.url!, statusCode: path == "failure" ? 401 : 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type":"application/json"])!
+        let statusCode = ["failure": 401, "missing": 404, "limited": 429][path] ?? 200
+        let response = HTTPURLResponse(url: request.url!, statusCode: statusCode, httpVersion: "HTTP/1.1", headerFields: ["Content-Type":"application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(raw.utf8))
         client?.urlProtocolDidFinishLoading(self)
