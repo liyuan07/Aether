@@ -1,25 +1,33 @@
 import Foundation
 import SharedSupport
 
+enum MemoSortMode: String, CaseIterable {
+    case time, manual
+    var title: String { self == .time ? "按时间" : "手动排序" }
+}
+
 @MainActor
 final class MemoModel: ObservableObject {
-    // A draft belongs to the workspace, not to a transient popover view.
     @Published var draftTitle = ""
     @Published var draftHasDeadline = false
     @Published var draftDeadline = Date()
-    @Published var draftSyncCalendar = true
     @Published private(set) var calendarMessage: String?
     @Published private(set) var syncingIDs: Set<UUID> = []
     @Published private(set) var syncedIDs: Set<UUID> = []
     @Published private(set) var items: [MemoItem] = []
     @Published private(set) var storageMessage: String?
-
     @Published private(set) var sortedItems: [MemoItem] = []
+    @Published private(set) var sortMode: MemoSortMode
 
     private let storage: MemoStorage
     private let calendarSync: (any MemoCalendarSyncing)?
+    private let defaults: UserDefaults?
+    private var synchronizing = false
 
-    init(storage: MemoStorage? = nil, calendarSync: (any MemoCalendarSyncing)? = nil) {
+    init(storage: MemoStorage? = nil, calendarSync: (any MemoCalendarSyncing)? = nil, defaults: UserDefaults? = nil) {
+        // Injected storage never falls back to the user's calendar or preference domain.
+        self.defaults = defaults ?? (storage == nil ? AppEnvironment.appDefaults : nil)
+        self.sortMode = MemoSortMode(rawValue: self.defaults?.string(forKey: "memoSortMode") ?? "") ?? .time
         self.calendarSync = calendarSync ?? (storage == nil ? MemoCalendar(directory: AppEnvironment.directory("Memo")) : nil)
         self.storage = storage ?? MemoStorage(directory: AppEnvironment.directory("Memo"))
         reload()
@@ -28,13 +36,16 @@ final class MemoModel: ObservableObject {
     func add(title: String, deadline: Date?) -> Bool {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
-        return persist { try storage.add(MemoItem(title: trimmed, deadline: deadline)) }
+        let item = MemoItem(title: trimmed, deadline: deadline)
+        guard persist({ try storage.add(resolved(item)) }) else { return false }
+        queueSynchronization()
+        return true
     }
 
     var draftResolution: MemoDateResolution {
         if draftHasDeadline {
             return .scheduled(MemoSchedule(start: draftDeadline, end: draftDeadline.addingTimeInterval(3600),
-                                           isAllDay: false, explanation: "使用手动设置的时间，默认一小时"))
+                                           isAllDay: false, explanation: ""))
         }
         return MemoDateParser().parse(draftTitle)
     }
@@ -42,29 +53,65 @@ final class MemoModel: ObservableObject {
     func schedule(for item: MemoItem) -> MemoSchedule? {
         if let start = item.deadline, let timing = item.calendarTiming {
             return MemoSchedule(start: start, end: timing.end, isAllDay: timing.isAllDay,
-                                explanation: "使用添加时保存的日程时间", timeZone: timing.timeZone)
+                                explanation: "", timeZone: timing.timeZone)
         }
         let parsed = MemoDateParser().parse(item.title, relativeTo: item.createdAt).schedule
         if let deadline = item.deadline {
             if let parsed, abs(parsed.start.timeIntervalSince(deadline)) < 1 { return parsed }
-            return MemoSchedule(start: deadline, end: deadline.addingTimeInterval(3600), isAllDay: false,
-                                explanation: "使用已设置的截止时间，默认一小时")
+            return MemoSchedule(start: deadline, end: deadline.addingTimeInterval(3600), isAllDay: false, explanation: "")
         }
         return parsed
     }
 
-    func syncCalendar(_ item: MemoItem, schedule: MemoSchedule? = nil) async {
+    // Resolve legacy notes once, in one atomic save, before ordering or calendar writes.
+    private func resolved(_ item: MemoItem) -> MemoItem {
+        guard item.calendarTiming == nil, let schedule = schedule(for: item) else { return item }
+        var result = item
+        result.deadline = schedule.start
+        result.calendarTiming = MemoCalendarTiming(end: schedule.end, isAllDay: schedule.isAllDay, timeZone: schedule.timeZone)
+        return result
+    }
+
+    func activate() async {
+        reload()
+        await synchronizePending()
+    }
+
+    func authorizeCalendar() async {
+        guard let calendarSync else { return }
+        do {
+            try await calendarSync.authorize()
+            calendarMessage = nil
+            await synchronizePending()
+        } catch { calendarMessage = (error as? MemoCalendarError)?.errorDescription ?? "日历授权失败" }
+    }
+
+    func synchronizePending() async {
+        guard calendarSync != nil, !synchronizing, storageMessage == nil else { return }
+        synchronizing = true
+        defer { synchronizing = false }
+        var attempted: Set<UUID> = []
+        while let item = items.first(where: { !syncedIDs.contains($0.id) && !attempted.contains($0.id) }) {
+            attempted.insert(item.id)
+            guard schedule(for: item) != nil else { continue }
+            if !(await syncCalendar(item)) { break }
+        }
+    }
+
+    @discardableResult
+    func syncCalendar(_ item: MemoItem, schedule: MemoSchedule? = nil) async -> Bool {
         guard let calendarSync, let schedule = schedule ?? self.schedule(for: item),
-              !syncingIDs.contains(item.id) else { return }
+              !syncingIDs.contains(item.id) else { return false }
         syncingIDs.insert(item.id)
         defer { syncingIDs.remove(item.id) }
         do {
             try await calendarSync.sync(item, schedule: schedule)
             syncedIDs.insert(item.id)
-            calendarMessage = "已联动系统日历。完成备忘录后，日历中的日程仍保留。"
+            calendarMessage = nil
+            return true
         } catch {
-            // Do not display EventKit's raw errors, which may include private calendar data.
-            calendarMessage = (error as? MemoCalendarError)?.errorDescription ?? "日历联动失败，备忘录已保存在本机，请重试。"
+            calendarMessage = (error as? MemoCalendarError)?.errorDescription ?? "日历同步失败"
+            return false
         }
     }
 
@@ -75,15 +122,40 @@ final class MemoModel: ObservableObject {
                             calendarTiming: schedule.map { MemoCalendarTiming(end: $0.end, isAllDay: $0.isAllDay, timeZone: $0.timeZone) })
         guard !item.title.isEmpty, persist({ try storage.add(item) }) else { return false }
         calendarMessage = nil
-        if draftSyncCalendar, let schedule, calendarSync != nil {
-            Task { await syncCalendar(item, schedule: schedule) }
-        }
+        queueSynchronization()
         draftTitle = ""
         draftHasDeadline = false
         return true
     }
 
-    /// A checked item is complete, so it is removed instead of retaining finished personal notes.
+    private func queueSynchronization() {
+        guard calendarSync != nil else { return }
+        Task { await synchronizePending() }
+    }
+
+    func setSortMode(_ mode: MemoSortMode) {
+        sortMode = mode
+        defaults?.set(mode.rawValue, forKey: "memoSortMode")
+        refreshOrder()
+    }
+
+    func move(_ id: UUID, to target: UUID) {
+        guard id != target, let source = sortedItems.firstIndex(where: { $0.id == id }),
+              let destination = sortedItems.firstIndex(where: { $0.id == target }) else { return }
+        var reordered = sortedItems
+        let item = reordered.remove(at: source)
+        reordered.insert(item, at: destination)
+        if persist({ try storage.save(reordered) }) { setSortMode(.manual) }
+    }
+
+    func move(_ item: MemoItem, by offset: Int) {
+        guard let index = sortedItems.firstIndex(where: { $0.id == item.id }),
+              sortedItems.indices.contains(index + offset) else { return }
+        var reordered = sortedItems
+        reordered.swapAt(index, index + offset)
+        if persist({ try storage.save(reordered) }) { setSortMode(.manual) }
+    }
+
     func complete(_ item: MemoItem) {
         _ = persist { try storage.complete(id: item.id) }
     }
@@ -91,21 +163,26 @@ final class MemoModel: ObservableObject {
     func reload() {
         do {
             let snapshot = try storage.presentation(reloading: true)
-            items = snapshot.items
-            sortedItems = snapshot.sorted
+            let updated = snapshot.items.map(resolved)
+            if updated != snapshot.items { try storage.save(updated) }
+            let presentation = try storage.presentation()
+            items = presentation.items
+            refreshOrder()
             storageMessage = nil
-        } catch {
-            storageMessage = error.localizedDescription
-        }
+        } catch { storageMessage = error.localizedDescription }
+    }
+
+    private func refreshOrder() {
+        // Rust owns deadline ordering; the backing array is the user's persistent manual order.
+        sortedItems = sortMode == .manual ? items : ((try? storage.presentation().sorted) ?? items)
     }
 
     @discardableResult
     private func persist(_ mutation: () throws -> Void) -> Bool {
         do {
             try mutation()
-            let snapshot = try storage.presentation()
-            items = snapshot.items
-            sortedItems = snapshot.sorted
+            items = try storage.presentation().items
+            refreshOrder()
             storageMessage = nil
             return true
         } catch {

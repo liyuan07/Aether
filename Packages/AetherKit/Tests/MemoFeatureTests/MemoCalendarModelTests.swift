@@ -50,25 +50,23 @@ final class MemoCalendarModelTests: XCTestCase {
     }
 
     @MainActor
-    func testOptOutManualOverrideAndReviewDoNotAccidentallySync() async throws {
+    func testInvalidDateDoesNotSyncAndManualOverrideTakesPriority() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let calendar = FakeMemoCalendar()
         let model = MemoModel(storage: MemoStorage(directory: directory), calendarSync: calendar)
-        model.draftTitle = "明天14点 合成事项"
-        model.draftSyncCalendar = false
-        XCTAssertTrue(model.addDraft())
-        XCTAssertNotNil(model.items.first?.deadline)
-        model.draftSyncCalendar = true
         model.draftTitle = "2月30日 合成事项"
         XCTAssertTrue(model.addDraft())
         XCTAssertNil(model.items.last?.deadline)
-        await Task.yield()
+        await model.synchronizePending()
         XCTAssertTrue(calendar.received.isEmpty)
         model.draftTitle = "2月30日 合成事项"
         model.draftHasDeadline = true
         model.draftDeadline = Date(timeIntervalSince1970: 1_900_000_000)
         XCTAssertEqual(model.draftResolution.schedule?.start, model.draftDeadline)
+        XCTAssertTrue(model.addDraft())
+        await model.synchronizePending()
+        XCTAssertEqual(calendar.received.count, 1)
     }
 
     @MainActor
@@ -77,7 +75,6 @@ final class MemoCalendarModelTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let storage = MemoStorage(directory: directory)
         let model = MemoModel(storage: storage)
-        model.draftSyncCalendar = false
         model.draftTitle = "明天14点到16点 合成事项"
         let parsed = try XCTUnwrap(model.draftResolution.schedule)
         model.draftHasDeadline = true

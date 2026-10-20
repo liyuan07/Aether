@@ -18,6 +18,9 @@ cmp LICENSE "$built/Contents/Resources/LICENSE"
 [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$built/Contents/Info.plist") == com.liyuan.aether ]]
 codesign --force --deep --options runtime --entitlements "$project_dir/App/Aether.entitlements" --sign "$identity" "$built"
 codesign --verify --deep --strict "$built"
+# Hardened Runtime requires the signed entitlement as well as the usage string.
+[[ -n $(/usr/libexec/PlistBuddy -c 'Print :NSCalendarsFullAccessUsageDescription' "$built/Contents/Info.plist") ]]
+codesign --display --entitlements - "$built" 2>/dev/null | python3 -c 'import plistlib,sys; p=plistlib.load(sys.stdin.buffer); assert p.get("com.apple.security.personal-information.calendars") is True, "Missing signed calendar entitlement"'
 if [[ -e "$installed" ]]; then
     [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$installed/Contents/Info.plist") == com.liyuan.aether ]] || { print -u2 'Refusing to replace unrelated application.'; exit 1; }
 fi

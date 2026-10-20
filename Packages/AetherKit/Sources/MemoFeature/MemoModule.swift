@@ -13,5 +13,20 @@ import SwiftUI
 
     private init() {}
 
+    public var calendarAccess: MemoCalendarAccess { .current }
+
+    public func requestCalendarAccess() async {
+        if calendarAccess == .denied || calendarAccess == .restricted {
+            MemoCalendarAccess.openSettings()
+        } else {
+            await model.authorizeCalendar()
+        }
+    }
+
+    public func synchronizeCalendarIfAuthorized() async {
+        guard calendarAccess == .authorized else { return }
+        await model.activate()
+    }
+
     public func compactPanel() -> AnyView { AnyView(MemoWorkspaceView(model: model)) }
 }

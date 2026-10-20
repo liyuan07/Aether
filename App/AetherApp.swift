@@ -7,6 +7,7 @@ import TimerFeature
 import PromptFeature
 import PortsFeature
 import ProfileFeature
+import MemoFeature
 
 @main struct AetherApp: App {
     @NSApplicationDelegateAdaptor(AetherDelegate.self) private var delegate
@@ -126,7 +127,10 @@ import ProfileFeature
         }
     }
     func applicationDidBecomeActive(_ notification: Notification) {
-        if started { ShortcutsModule.shared.refreshPermissions() }
+        if started {
+            ShortcutsModule.shared.refreshPermissions()
+            Task { await MemoModule.shared.synchronizeCalendarIfAuthorized() }
+        }
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if AppEnvironment.isResourceProfiling {

@@ -10,6 +10,7 @@ import TimerFeature
 import PromptFeature
 import PortsFeature
 import ProfileFeature
+import MemoFeature
 
 @MainActor final class LoginService: ObservableObject {
     static let shared = LoginService()
@@ -215,6 +216,7 @@ private struct GeneralSettingsView: View {
 private struct PermissionSettingsView: View {
     @State private var accessibility = AXIsProcessTrusted()
     @State private var monitoring = CGPreflightListenEventAccess()
+    @State private var calendar = MemoModule.shared.calendarAccess
     var body: some View {
         SettingsGroup("系统权限") {
             permissionGroup("辅助功能", granted: accessibility,
@@ -223,6 +225,20 @@ private struct PermissionSettingsView: View {
             permissionGroup("输入监控", granted: monitoring,
                             purpose: "识别左右修饰键与物理中英键，显示快捷键提示。",
                             anchor: "Privacy_ListenEvent")
+            SettingsRow("日历", description: "自动同步备忘录日程。") {
+                Label(calendar == .authorized ? "已授权" : "未授权",
+                      systemImage: calendar == .authorized ? "checkmark.circle.fill" : "exclamationmark.circle")
+                    .foregroundStyle(calendar == .authorized ? Color.secondary : Color.orange)
+                Button(calendar == .authorized ? "查看权限" : "前往授权") {
+                    if calendar == .authorized { open("Privacy_Calendars") }
+                    else {
+                        Task {
+                            await MemoModule.shared.requestCalendarAccess()
+                            calendar = MemoModule.shared.calendarAccess
+                        }
+                    }
+                }
+            }
             DisclosureGroup("了解详情") {
                 Text("未授权时仍可记录和复制剪贴板、使用本地计时。若系统要求重新打开应用，请使用菜单栏右键的“重新启动”。系统时钟镜像受 macOS 版本及系统接口限制。")
                     .font(.caption).foregroundStyle(.secondary).padding(.top, 8)
@@ -232,6 +248,11 @@ private struct PermissionSettingsView: View {
             while !Task.isCancelled {
                 accessibility = AXIsProcessTrusted()
                 monitoring = CGPreflightListenEventAccess()
+                let currentCalendar = MemoModule.shared.calendarAccess
+                if currentCalendar != calendar {
+                    calendar = currentCalendar
+                    if calendar == .authorized { await MemoModule.shared.synchronizeCalendarIfAuthorized() }
+                }
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
         }

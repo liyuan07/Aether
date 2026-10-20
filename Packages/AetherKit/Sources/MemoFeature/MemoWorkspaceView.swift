@@ -1,16 +1,31 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import SharedSupport
 
 /// Compact local todo page with optional deadlines.
 struct MemoWorkspaceView: View {
     @ObservedObject var model: MemoModel
     @Environment(\.panelBackAction) private var back
+    @State private var draggingID: UUID?
+    @State private var dropTargetID: UUID?
     @State private var showingDeadlinePicker = false
     @FocusState private var titleFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelToolbar("备忘录", back: back) { EmptyView() }
+            PanelToolbar("备忘录", back: back) {
+                Menu {
+                    ForEach(MemoSortMode.allCases, id: \.self) { mode in
+                        Button { model.setSortMode(mode) } label: {
+                            if model.sortMode == mode { Label(mode.title, systemImage: "checkmark") }
+                            else { Text(mode.title) }
+                        }
+                    }
+                } label: { Image(systemName: "arrow.up.arrow.down") }
+                .menuStyle(.borderlessButton).fixedSize()
+                .help(model.sortMode.title).accessibilityLabel("排序")
+            }
             Divider()
 
             ScrollView {
@@ -18,9 +33,17 @@ struct MemoWorkspaceView: View {
                     composer
                     draftPreview
                     if let message = model.calendarMessage {
-                        Label(message, systemImage: "calendar")
-                            .font(.caption).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 6) {
+                            Image(systemName: "calendar.badge.exclamationmark")
+                            Text(message)
+                            Spacer()
+                            Button(message == "日历未授权" ? "授权" : "重试") {
+                                Task {
+                                    if message == "日历未授权" { await MemoModule.shared.requestCalendarAccess() }
+                                    else { await model.synchronizePending() }
+                                }
+                            }.buttonStyle(.borderless)
+                        }.font(.caption).foregroundStyle(.secondary)
                     }
                     if let message = model.storageMessage {
                         Label(message, systemImage: "internaldrive.badge.exclamationmark")
@@ -41,6 +64,10 @@ struct MemoWorkspaceView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { titleFocused = true }
+        .task { await model.activate() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await model.synchronizePending() }
+        }
     }
 
     private var composer: some View {
@@ -95,16 +122,14 @@ struct MemoWorkspaceView: View {
         case .none:
             EmptyView()
         case .needsReview(let reason):
-            Label(reason + "；当前仅保存备忘录。可点输入框旁的日历手动设置。", systemImage: "exclamationmark.triangle")
+            Label("请确认时间", systemImage: "exclamationmark.triangle")
+                .help(reason)
                 .font(.caption).foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
         case .scheduled(let schedule):
             VStack(alignment: .leading, spacing: 4) {
                 Label(schedule.summary, systemImage: "calendar.badge.clock")
                     .font(.caption)
-                Text(schedule.explanation).font(.caption2).foregroundStyle(.secondary)
-                Toggle("添加时联动系统日历", isOn: $model.draftSyncCalendar)
-                    .font(.caption).toggleStyle(.checkbox)
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -114,15 +139,23 @@ struct MemoWorkspaceView: View {
         VStack(spacing: 8) {
             Image(systemName: "checklist").font(.title2).foregroundStyle(.tertiary)
             Text("暂时没有待办")
-            Text("写下待办，完成后勾选即可删除。")
-                .font(.caption2).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 28)
         .foregroundStyle(.secondary)
     }
 
     private func taskRow(_ item: MemoItem) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "line.3.horizontal")
+                .foregroundStyle(.tertiary)
+                .padding(.top, 3)
+                .contentShape(Rectangle())
+                .onDrag {
+                    draggingID = item.id
+                    return NSItemProvider(object: item.id.uuidString as NSString)
+                }
+                .help("拖动排序")
+                .accessibilityLabel("拖动排序")
             Button { model.complete(item) } label: {
                 Image(systemName: "circle")
                     .font(.title3).foregroundStyle(.secondary)
@@ -148,24 +181,47 @@ struct MemoWorkspaceView: View {
                 }
             }
             Spacer(minLength: 0)
-            if let schedule = model.schedule(for: item) {
-                Button {
-                    Task { await model.syncCalendar(item, schedule: schedule) }
-                } label: {
-                    Image(systemName: model.syncedIDs.contains(item.id) ? "calendar.badge.checkmark" : "calendar.badge.plus")
-                }
-                .buttonStyle(.borderless)
-                .disabled(model.syncingIDs.contains(item.id))
-                .help(model.syncedIDs.contains(item.id) ? "已联动日历，点击检查关联" : "联动系统日历：" + schedule.summary)
-                .accessibilityLabel("联动系统日历：" + schedule.summary)
+            if model.schedule(for: item) != nil {
+                Image(systemName: model.syncedIDs.contains(item.id) ? "checkmark" : "clock")
+                    .font(.caption2).foregroundStyle(.tertiary)
+                    .help(model.syncedIDs.contains(item.id) ? "已同步日历" : "等待同步日历")
+                    .accessibilityLabel(model.syncedIDs.contains(item.id) ? "已同步日历" : "等待同步日历")
             }
         }
         .padding(.vertical, 10)
+        .background(dropTargetID == item.id ? Color.accentColor.opacity(0.08) : .clear)
+        .onDrop(of: [.text], delegate: MemoDropDelegate(target: item.id, model: model,
+                                                        draggingID: $draggingID, targetID: $dropTargetID))
+        .contextMenu {
+            Button("上移") { model.move(item, by: -1) }
+                .disabled(model.sortedItems.first?.id == item.id)
+            Button("下移") { model.move(item, by: 1) }
+                .disabled(model.sortedItems.last?.id == item.id)
+        }
         .overlay(alignment: .bottom) { Color.primary.opacity(0.1).frame(height: 0.5) }
     }
 
     private func add() {
         guard model.addDraft() else { return }
         titleFocused = true
+    }
+}
+
+private struct MemoDropDelegate: DropDelegate {
+    let target: UUID
+    let model: MemoModel
+    @Binding var draggingID: UUID?
+    @Binding var targetID: UUID?
+
+    func validateDrop(info: DropInfo) -> Bool { draggingID != nil }
+    func dropEntered(info: DropInfo) { if draggingID != nil { targetID = target } }
+    func dropExited(info: DropInfo) { if targetID == target { targetID = nil } }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func performDrop(info: DropInfo) -> Bool {
+        guard let id = draggingID else { return false }
+        model.move(id, to: target)
+        draggingID = nil
+        targetID = nil
+        return true
     }
 }
