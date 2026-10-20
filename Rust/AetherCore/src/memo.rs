@@ -5,6 +5,14 @@ use crate::versioned;
 use serde::{Deserialize, Serialize};
 use std::{ffi::c_char, path::PathBuf};
 #[derive(Serialize, Deserialize)]
+struct CalendarTiming {
+    end: f64,
+    #[serde(rename = "isAllDay")]
+    is_all_day: bool,
+    #[serde(rename = "timeZone")]
+    time_zone: String,
+}
+#[derive(Serialize, Deserialize)]
 struct Memo {
     id: String,
     title: String,
@@ -12,12 +20,24 @@ struct Memo {
     deadline: Option<f64>,
     #[serde(rename = "createdAt")]
     created_at: f64,
+    #[serde(
+        default,
+        rename = "calendarTiming",
+        skip_serializing_if = "Option::is_none"
+    )]
+    calendar_timing: Option<CalendarTiming>,
 }
 impl Memo {
     fn valid(&self) -> bool {
         versioned::valid_uuid(&self.id)
             && self.created_at.is_finite()
             && self.deadline.is_none_or(f64::is_finite)
+            && self.calendar_timing.as_ref().is_none_or(|timing| {
+                timing.end.is_finite()
+                    && self.deadline.is_some_and(|start| timing.end > start)
+                    && !timing.time_zone.is_empty()
+                    && timing.time_zone.len() <= 128
+            })
     }
 }
 pub struct MemoStore {
@@ -246,6 +266,10 @@ pub struct MemoView {
     created_at: f64,
     deadline: f64,
     has_deadline: u8,
+    calendar_end: f64,
+    calendar_all_day: u8,
+    has_calendar_timing: u8,
+    calendar_time_zone: Bytes,
 }
 impl MemoView {
     unsafe fn owned(self) -> Option<Memo> {
@@ -254,6 +278,15 @@ impl MemoView {
             title: unsafe { self.title.text()? }.to_owned(),
             created_at: self.created_at,
             deadline: (self.has_deadline != 0).then_some(self.deadline),
+            calendar_timing: if self.has_calendar_timing != 0 {
+                Some(CalendarTiming {
+                    end: self.calendar_end,
+                    is_all_day: self.calendar_all_day != 0,
+                    time_zone: unsafe { self.calendar_time_zone.text()? }.to_owned(),
+                })
+            } else {
+                None
+            },
         };
         item.valid().then_some(item)
     }
@@ -303,6 +336,19 @@ pub unsafe extern "C" fn aether_memo_record(
         created_at: item.created_at,
         deadline: item.deadline.unwrap_or(0.0),
         has_deadline: u8::from(item.deadline.is_some()),
+        calendar_end: item.calendar_timing.as_ref().map_or(0.0, |t| t.end),
+        calendar_all_day: u8::from(item.calendar_timing.as_ref().is_some_and(|t| t.is_all_day)),
+        has_calendar_timing: u8::from(item.calendar_timing.is_some()),
+        calendar_time_zone: item.calendar_timing.as_ref().map_or(
+            Bytes {
+                data: std::ptr::null(),
+                length: 0,
+            },
+            |t| Bytes {
+                data: t.time_zone.as_ptr(),
+                length: t.time_zone.len(),
+            },
+        ),
     };
     1
 }

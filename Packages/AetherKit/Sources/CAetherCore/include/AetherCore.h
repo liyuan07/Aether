@@ -86,7 +86,7 @@ void *aether_memo_snapshot(const void *store, uint8_t sorted);
 size_t aether_memo_order(const void *store, size_t *output, size_t capacity);
 typedef struct { const uint8_t *data; size_t length; } AetherBytes;
 // Memo record dates use the existing on-disk milliseconds-since-1970 convention.
-typedef struct { AetherBytes id, title; double created_at, deadline; uint8_t has_deadline; } AetherMemoView;
+typedef struct { AetherBytes id, title; double created_at, deadline; uint8_t has_deadline; double calendar_end; uint8_t calendar_all_day, has_calendar_timing; AetherBytes calendar_time_zone; } AetherMemoView;
 uint32_t aether_memo_load_records(void *store);
 size_t aether_memo_count(const void *store);
 uint8_t aether_memo_record(const void *store, size_t index, AetherMemoView *output);

@@ -16,6 +16,12 @@ struct MemoWorkspaceView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     composer
+                    draftPreview
+                    if let message = model.calendarMessage {
+                        Label(message, systemImage: "calendar")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if let message = model.storageMessage {
                         Label(message, systemImage: "internaldrive.badge.exclamationmark")
                             .font(.caption).foregroundStyle(.orange)
@@ -61,7 +67,7 @@ struct MemoWorkspaceView: View {
                     .datePickerStyle(.compact)
                     HStack {
                         if model.draftHasDeadline {
-                            Button("清除截止时间", role: .destructive) {
+                            Button("清除手动时间", role: .destructive) {
                                 model.draftHasDeadline = false
                                 showingDeadlinePicker = false
                             }
@@ -81,6 +87,27 @@ struct MemoWorkspaceView: View {
         }
         .padding(6)
         .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    @ViewBuilder
+    private var draftPreview: some View {
+        switch model.draftResolution {
+        case .none:
+            EmptyView()
+        case .needsReview(let reason):
+            Label(reason + "；当前仅保存备忘录。可点输入框旁的日历手动设置。", systemImage: "exclamationmark.triangle")
+                .font(.caption).foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        case .scheduled(let schedule):
+            VStack(alignment: .leading, spacing: 4) {
+                Label(schedule.summary, systemImage: "calendar.badge.clock")
+                    .font(.caption)
+                Text(schedule.explanation).font(.caption2).foregroundStyle(.secondary)
+                Toggle("添加时联动系统日历", isOn: $model.draftSyncCalendar)
+                    .font(.caption).toggleStyle(.checkbox)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var emptyState: some View {
@@ -106,7 +133,11 @@ struct MemoWorkspaceView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(item.title).font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                if let deadline = item.deadline {
+                if let schedule = model.schedule(for: item) {
+                    Label(schedule.summary, systemImage: "calendar")
+                        .font(.caption2)
+                        .foregroundStyle(schedule.end < Date() ? .orange : .secondary)
+                } else if let deadline = item.deadline {
                     Label {
                         Text(deadline, format: .dateTime.month().day().hour().minute())
                     } icon: {
@@ -117,6 +148,17 @@ struct MemoWorkspaceView: View {
                 }
             }
             Spacer(minLength: 0)
+            if let schedule = model.schedule(for: item) {
+                Button {
+                    Task { await model.syncCalendar(item, schedule: schedule) }
+                } label: {
+                    Image(systemName: model.syncedIDs.contains(item.id) ? "calendar.badge.checkmark" : "calendar.badge.plus")
+                }
+                .buttonStyle(.borderless)
+                .disabled(model.syncingIDs.contains(item.id))
+                .help(model.syncedIDs.contains(item.id) ? "已联动日历，点击检查关联" : "联动系统日历：" + schedule.summary)
+                .accessibilityLabel("联动系统日历：" + schedule.summary)
+            }
         }
         .padding(.vertical, 10)
         .overlay(alignment: .bottom) { Color.primary.opacity(0.1).frame(height: 0.5) }

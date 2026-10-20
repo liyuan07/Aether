@@ -64,19 +64,34 @@ public final class MemoStorage {
             var view = AetherMemoView()
             guard aether_memo_record(core, index, &view) != 0,
                   let id = UUID(uuidString: memoText(view.id)) else { throw MemoStorageError.unreadable }
+            if view.has_calendar_timing != 0, TimeZone(identifier: memoText(view.calendar_time_zone)) == nil {
+                throw MemoStorageError.unreadable
+            }
             items.append(MemoItem(id: id, title: memoText(view.title),
                 deadline: view.has_deadline == 0 ? nil : Date(timeIntervalSince1970: view.deadline / 1000),
-                createdAt: Date(timeIntervalSince1970: view.created_at / 1000)))
+                createdAt: Date(timeIntervalSince1970: view.created_at / 1000),
+                calendarTiming: view.has_calendar_timing == 0 ? nil : MemoCalendarTiming(
+                    end: Date(timeIntervalSince1970: view.calendar_end / 1000), isAllDay: view.calendar_all_day != 0,
+                    timeZone: memoText(view.calendar_time_zone))))
         }
         return items
     }
-    private func withRecord<T>(_ item: MemoItem, body: (AetherMemoView) -> T) -> T {
-        withMemoUTF8(item.id.uuidString) { id in
+    private func withRecord<T>(_ item: MemoItem, body: (AetherMemoView) -> T) throws -> T {
+        if let timing = item.calendarTiming, TimeZone(identifier: timing.timeZone) == nil {
+            throw MemoStorageError.writeFailed
+        }
+        return withMemoUTF8(item.id.uuidString) { id in
             withMemoUTF8(item.title) { title in
-                body(AetherMemoView(id: id, title: title,
-                    created_at: item.createdAt.timeIntervalSince1970 * 1000,
-                    deadline: (item.deadline?.timeIntervalSince1970 ?? 0) * 1000,
-                    has_deadline: item.deadline == nil ? 0 : 1))
+                withMemoUTF8(item.calendarTiming?.timeZone ?? "") { timeZone in
+                    body(AetherMemoView(id: id, title: title,
+                        created_at: item.createdAt.timeIntervalSince1970 * 1000,
+                        deadline: (item.deadline?.timeIntervalSince1970 ?? 0) * 1000,
+                        has_deadline: item.deadline == nil ? 0 : 1,
+                        calendar_end: (item.calendarTiming?.end.timeIntervalSince1970 ?? 0) * 1000,
+                        calendar_all_day: item.calendarTiming?.isAllDay == true ? 1 : 0,
+                        has_calendar_timing: item.calendarTiming == nil ? 0 : 1,
+                        calendar_time_zone: timeZone))
+                }
             }
         }
     }

@@ -1,0 +1,115 @@
+import XCTest
+@testable import MemoFeature
+
+@MainActor
+private final class FakeMemoCalendar: MemoCalendarSyncing {
+    var received: [(MemoItem, MemoSchedule)] = []
+    var error: Error?
+    var onSync: (() -> Void)?
+    func sync(_ item: MemoItem, schedule: MemoSchedule) async throws {
+        received.append((item, schedule))
+        onSync?()
+        if let error { throw error }
+    }
+}
+
+final class MemoCalendarModelTests: XCTestCase {
+    @MainActor
+    func testAddSavesBeforeSyncAndFailureCanBeRetriedWithoutLosingNote() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let storage = MemoStorage(directory: directory)
+        let calendar = FakeMemoCalendar()
+        let model = MemoModel(storage: storage, calendarSync: calendar)
+        calendar.error = MemoCalendarError.permission
+        let called = expectation(description: "calendar called after local commit")
+        calendar.onSync = {
+            XCTAssertEqual(try? storage.load().count, 1)
+            called.fulfill()
+        }
+        model.draftTitle = "明天14点到16点 合成事项"
+        XCTAssertTrue(model.addDraft())
+        await fulfillment(of: [called], timeout: 2)
+        // Drain the model's task after the fake callback returns.
+        while !model.syncingIDs.isEmpty { await Task.yield() }
+        XCTAssertEqual(model.items.count, 1)
+        XCTAssertEqual(calendar.received.count, 1)
+        XCTAssertNotNil(model.calendarMessage)
+        XCTAssertTrue(model.syncedIDs.isEmpty)
+        calendar.onSync = nil
+        calendar.error = nil
+        let item = try XCTUnwrap(model.items.first)
+        await model.syncCalendar(item)
+        XCTAssertTrue(model.syncedIDs.contains(item.id))
+        XCTAssertEqual(calendar.received.first?.1.start, calendar.received.last?.1.start)
+        XCTAssertEqual(calendar.received.first?.1.end, calendar.received.last?.1.end)
+        XCTAssertEqual(calendar.received.first?.1.isAllDay, calendar.received.last?.1.isAllDay)
+        model.complete(item)
+        XCTAssertTrue(try storage.load().isEmpty)
+        XCTAssertEqual(calendar.received.count, 2, "Completing a memo must not write/delete a calendar event")
+    }
+
+    @MainActor
+    func testOptOutManualOverrideAndReviewDoNotAccidentallySync() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let calendar = FakeMemoCalendar()
+        let model = MemoModel(storage: MemoStorage(directory: directory), calendarSync: calendar)
+        model.draftTitle = "明天14点 合成事项"
+        model.draftSyncCalendar = false
+        XCTAssertTrue(model.addDraft())
+        XCTAssertNotNil(model.items.first?.deadline)
+        model.draftSyncCalendar = true
+        model.draftTitle = "2月30日 合成事项"
+        XCTAssertTrue(model.addDraft())
+        XCTAssertNil(model.items.last?.deadline)
+        await Task.yield()
+        XCTAssertTrue(calendar.received.isEmpty)
+        model.draftTitle = "2月30日 合成事项"
+        model.draftHasDeadline = true
+        model.draftDeadline = Date(timeIntervalSince1970: 1_900_000_000)
+        XCTAssertEqual(model.draftResolution.schedule?.start, model.draftDeadline)
+    }
+
+    @MainActor
+    func testManualOverrideAndAllDayKeepExactTimingAfterReopen() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let storage = MemoStorage(directory: directory)
+        let model = MemoModel(storage: storage)
+        model.draftSyncCalendar = false
+        model.draftTitle = "明天14点到16点 合成事项"
+        let parsed = try XCTUnwrap(model.draftResolution.schedule)
+        model.draftHasDeadline = true
+        model.draftDeadline = parsed.start
+        XCTAssertTrue(model.addDraft())
+        model.draftTitle = "明天 合成事项"
+        let allDay = try XCTUnwrap(model.draftResolution.schedule)
+        XCTAssertTrue(model.addDraft())
+        let reopened = MemoModel(storage: MemoStorage(directory: directory))
+        let manual = try XCTUnwrap(reopened.items.first)
+        XCTAssertEqual(reopened.schedule(for: manual)?.end, parsed.start.addingTimeInterval(3600))
+        let second = try XCTUnwrap(reopened.items.last)
+        XCTAssertEqual(reopened.schedule(for: second)?.end, allDay.end)
+        XCTAssertEqual(reopened.schedule(for: second)?.isAllDay, true)
+        XCTAssertEqual(reopened.schedule(for: second)?.timeZone, allDay.timeZone)
+    }
+
+    @MainActor
+    func testFailedLocalSaveNeverSchedulesEvent() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let original = Data("{\"schemaVersion\":999,\"payload\":[]}".utf8)
+        let file = directory.appendingPathComponent("items.json")
+        try original.write(to: file)
+        let calendar = FakeMemoCalendar()
+        let model = MemoModel(storage: MemoStorage(directory: directory), calendarSync: calendar)
+        model.draftTitle = "明天14点 合成事项"
+        XCTAssertFalse(model.addDraft())
+        await Task.yield()
+        XCTAssertTrue(calendar.received.isEmpty)
+        XCTAssertFalse(model.draftTitle.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), original)
+    }
+}

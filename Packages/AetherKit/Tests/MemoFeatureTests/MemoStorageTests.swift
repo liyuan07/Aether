@@ -120,6 +120,29 @@ final class MemoStorageTests: XCTestCase {
         XCTAssertEqual(try storage.presentation().items, items)
     }
 
+    func testCalendarTimingRoundTripsAndInvalidTimingCannotOverwrite() throws {
+        let storage = MemoStorage(directory: directory)
+        let start = Date(timeIntervalSince1970: 1_900_000_000)
+        let item = MemoItem(title: "合成日程", deadline: start,
+                            calendarTiming: MemoCalendarTiming(end: start.addingTimeInterval(7200),
+                                                              isAllDay: false, timeZone: "Asia/Shanghai"))
+        try storage.save([item])
+        XCTAssertEqual(try MemoStorage(directory: directory).load(), [item])
+        let file = directory.appendingPathComponent("items.json")
+        let original = try Data(contentsOf: file)
+        for timing in [MemoCalendarTiming(end: start, isAllDay: false, timeZone: "Asia/Shanghai"),
+                       MemoCalendarTiming(end: start.addingTimeInterval(60), isAllDay: false, timeZone: "Invalid/Zone")] {
+            var invalid = item
+            invalid.calendarTiming = timing
+            XCTAssertThrowsError(try storage.save([invalid]))
+            XCTAssertEqual(try Data(contentsOf: file), original)
+        }
+        struct Envelope: Decodable { let payload: [MemoItem] }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        XCTAssertEqual(try decoder.decode(Envelope.self, from: original).payload, [item])
+    }
+
     func testNewerFormatIsNotOverwritten() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent("items.json")
