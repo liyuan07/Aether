@@ -181,17 +181,25 @@ enum MemoEventTiming {
         var target = Calendar(identifier: .gregorian)
         target.timeZone = destination
         let start = target.date(from: source.dateComponents([.year, .month, .day], from: schedule.start)) ?? schedule.start
-        let end = target.date(from: source.dateComponents([.year, .month, .day], from: schedule.end)) ?? schedule.end
-        return (start, end)
+        let exclusiveEnd = target.date(from: source.dateComponents([.year, .month, .day], from: schedule.end)) ?? schedule.end
+        // macOS EventKit treats an all-day end date as the last included civil day.
+        return (start, exclusiveEnd.addingTimeInterval(-1))
     }
 
     static func isLegacyAllDay(schedule: MemoSchedule, actualStart: Date?, actualEnd: Date?,
                                isAllDay: Bool, sameTitle: Bool, hasRecurrence: Bool) -> Bool {
-        guard schedule.isAllDay, !isAllDay, sameTitle, !hasRecurrence,
-              let actualStart, let actualEnd else { return false }
-        // The broken writer produced midnight to 23:59 (or next midnight), in the
-        // original timezone. Do not touch an event whose dates or title were edited.
-        return abs(actualStart.timeIntervalSince(schedule.start)) < 1 &&
-            (0...60).contains(schedule.end.timeIntervalSince(actualEnd))
+        guard schedule.isAllDay, sameTitle, !hasRecurrence,
+              let actualStart, let actualEnd,
+              abs(actualStart.timeIntervalSince(schedule.start)) < 1 else { return false }
+        if !isAllDay {
+            return (0...60).contains(schedule.end.timeIntervalSince(actualEnd))
+        }
+        // An earlier all-day writer passed the exclusive midnight boundary; macOS
+        // included that next day. Match only those exact boundaries, not user edits.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: schedule.timeZone) ?? .current
+        let extraDayEnd = calendar.date(byAdding: .day, value: 1, to: schedule.end)!.addingTimeInterval(-1)
+        return abs(actualEnd.timeIntervalSince(schedule.end)) < 0.5 ||
+            abs(actualEnd.timeIntervalSince(extraDayEnd)) < 0.5
     }
 }
