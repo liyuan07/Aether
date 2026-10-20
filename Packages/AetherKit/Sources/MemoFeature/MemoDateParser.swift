@@ -186,6 +186,7 @@ struct MemoDateParser {
             let minute = !minuteText.isEmpty ? Int(minuteText) : (["": 0, "半": 30, "一刻": 15, "三刻": 45][part] ?? integer(part))
             if !p.isEmpty {
                 guard (0...12).contains(hour) else { return nil }
+                if ["晚上", "晚间", "傍晚"].contains(p), hour == 12 { return nil }
                 if ["下午", "傍晚", "晚上", "晚间"].contains(p), hour < 12 { hour += 12 }
                 if p == "中午", hour < 11 { hour += 12 }
                 if ["早上", "早晨", "上午"].contains(p), hour == 12 { return nil }

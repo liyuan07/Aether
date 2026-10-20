@@ -123,7 +123,7 @@ final class MemoStorageTests: XCTestCase {
     func testCalendarTimingRoundTripsAndInvalidTimingCannotOverwrite() throws {
         let storage = MemoStorage(directory: directory)
         let start = Date(timeIntervalSince1970: 1_900_000_000)
-        let item = MemoItem(title: "合成日程", deadline: start,
+        let item = MemoItem(title: "合成日程", deadline: start, createdAt: start,
                             calendarTiming: MemoCalendarTiming(end: start.addingTimeInterval(7200),
                                                               isAllDay: false, timeZone: "Asia/Shanghai"))
         try storage.save([item])
