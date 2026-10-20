@@ -7,12 +7,16 @@ private final class FakeEventStore: MemoEventStore {
     var created = 0
     var authorized = 0
     var permissionDenied = false
+    var repaired: [String] = []
     func authorize() async throws {
         authorized += 1
         await Task.yield()
         if permissionDenied { throw MemoCalendarError.permission }
     }
     func find(linkedIdentifier: String?, marker: URL, schedule: MemoSchedule) -> String? { events[marker] }
+    func repairLegacyAllDay(identifier: String, title: String, marker: URL, schedule: MemoSchedule) throws {
+        repaired.append(identifier)
+    }
     func create(title: String, marker: URL, schedule: MemoSchedule) throws -> String {
         created += 1
         let identifier = UUID().uuidString
@@ -48,6 +52,22 @@ final class MemoCalendarTests: XCTestCase {
         try await service.sync(item, schedule: schedule)
         XCTAssertEqual(store.created, 1)
         XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("calendar-links.json").path))
+    }
+
+    @MainActor
+    func testExistingAllDayAssociationIsRepairedWithoutCreatingDuplicate() async throws {
+        let dir = try directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = FakeEventStore()
+        let item = MemoItem(title: "合成全天事项")
+        let marker = URL(string: "aether://memo/\(item.id.uuidString)")!
+        store.events[marker] = "synthetic-existing-event"
+        let day = MemoSchedule(start: schedule.start, end: schedule.end, isAllDay: true, explanation: "")
+        let service = MemoCalendar(directory: dir, store: store)
+        try await service.sync(item, schedule: day)
+        try await service.sync(item, schedule: day)
+        XCTAssertEqual(store.created, 0)
+        XCTAssertEqual(store.repaired, ["synthetic-existing-event", "synthetic-existing-event"])
     }
 
     @MainActor

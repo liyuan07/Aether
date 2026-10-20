@@ -17,6 +17,11 @@ protocol MemoEventStore {
     func authorize() async throws
     func find(linkedIdentifier: String?, marker: URL, schedule: MemoSchedule) -> String?
     func create(title: String, marker: URL, schedule: MemoSchedule) throws -> String
+    func repairLegacyAllDay(identifier: String, title: String, marker: URL, schedule: MemoSchedule) throws
+}
+
+extension MemoEventStore {
+    func repairLegacyAllDay(identifier: String, title: String, marker: URL, schedule: MemoSchedule) throws {}
 }
 
 enum MemoCalendarError: LocalizedError {
@@ -74,10 +79,7 @@ private final class NativeMemoEventStore: MemoEventStore {
         let event = EKEvent(eventStore: store)
         event.calendar = calendar
         event.title = title
-        event.startDate = schedule.start
-        event.endDate = schedule.end
-        event.isAllDay = schedule.isAllDay
-        event.timeZone = TimeZone(identifier: schedule.timeZone)
+        applyTiming(schedule, to: event)
         event.url = marker
         do {
             try store.save(event, span: .thisEvent)
@@ -85,10 +87,32 @@ private final class NativeMemoEventStore: MemoEventStore {
             return identifier
         } catch { throw MemoCalendarError.saveFailed }
     }
+
+    private func applyTiming(_ schedule: MemoSchedule, to event: EKEvent) {
+        let dates = MemoEventTiming.dates(for: schedule)
+        // A timezone setter can turn an all-day event back into a timed event on macOS.
+        // Set the floating timezone and all-day flag before assigning the final dates.
+        event.timeZone = schedule.isAllDay ? nil : TimeZone(identifier: schedule.timeZone)
+        event.isAllDay = schedule.isAllDay
+        event.startDate = dates.start
+        event.endDate = dates.end
+    }
+
+    func repairLegacyAllDay(identifier: String, title: String, marker: URL, schedule: MemoSchedule) throws {
+        guard let event = store.event(withIdentifier: identifier), event.url == marker,
+              event.calendar.allowsContentModifications,
+              MemoEventTiming.isLegacyAllDay(schedule: schedule, actualStart: event.startDate, actualEnd: event.endDate,
+                                             isAllDay: event.isAllDay, sameTitle: event.title == title,
+                                             hasRecurrence: event.hasRecurrenceRules) else { return }
+        applyTiming(schedule, to: event)
+        do { try store.save(event, span: .thisEvent) }
+        catch { throw MemoCalendarError.saveFailed }
+    }
+
 }
 
 /// The URL marker recovers a save interrupted before the local link commits.
-/// Existing events are never overwritten after a user edits them in Calendar.
+/// Existing events preserve user edits; only the exact legacy all-day encoding is repaired.
 @MainActor
 final class MemoCalendar: MemoCalendarSyncing {
     private lazy var store: any MemoEventStore = injectedStore ?? NativeMemoEventStore()
@@ -115,6 +139,9 @@ final class MemoCalendar: MemoCalendarSyncing {
         let linked = links.events[item.id.uuidString]
         let identifier: String
         if let existing = store.find(linkedIdentifier: linked, marker: marker, schedule: schedule) {
+            if schedule.isAllDay {
+                try store.repairLegacyAllDay(identifier: existing, title: item.title, marker: marker, schedule: schedule)
+            }
             if linked == existing { return }
             identifier = existing
         } else {
@@ -141,5 +168,30 @@ final class MemoCalendar: MemoCalendarSyncing {
             guard links.version == 1 else { throw MemoCalendarError.linksUnreadable }
             return links
         } catch { throw MemoCalendarError.linksUnreadable }
+    }
+}
+
+/// Calendar all-day events float with the viewer's timezone; retain their civil dates
+/// even if a pending memo is synchronized after the user travels to another timezone.
+enum MemoEventTiming {
+    static func dates(for schedule: MemoSchedule, destination: TimeZone = .current) -> (start: Date, end: Date) {
+        guard schedule.isAllDay else { return (schedule.start, schedule.end) }
+        var source = Calendar(identifier: .gregorian)
+        source.timeZone = TimeZone(identifier: schedule.timeZone) ?? destination
+        var target = Calendar(identifier: .gregorian)
+        target.timeZone = destination
+        let start = target.date(from: source.dateComponents([.year, .month, .day], from: schedule.start)) ?? schedule.start
+        let end = target.date(from: source.dateComponents([.year, .month, .day], from: schedule.end)) ?? schedule.end
+        return (start, end)
+    }
+
+    static func isLegacyAllDay(schedule: MemoSchedule, actualStart: Date?, actualEnd: Date?,
+                               isAllDay: Bool, sameTitle: Bool, hasRecurrence: Bool) -> Bool {
+        guard schedule.isAllDay, !isAllDay, sameTitle, !hasRecurrence,
+              let actualStart, let actualEnd else { return false }
+        // The broken writer produced midnight to 23:59 (or next midnight), in the
+        // original timezone. Do not touch an event whose dates or title were edited.
+        return abs(actualStart.timeIntervalSince(schedule.start)) < 1 &&
+            (0...60).contains(schedule.end.timeIntervalSince(actualEnd))
     }
 }
