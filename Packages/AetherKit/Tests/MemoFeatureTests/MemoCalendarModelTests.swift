@@ -19,6 +19,38 @@ private final class FakeMemoCalendar: MemoCalendarSyncing {
 
 final class MemoCalendarModelTests: XCTestCase {
     @MainActor
+    func testRewrittenDraftIsPersistedAndSentToCalendarWithTheSameTiming() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = .current
+        let reference = try XCTUnwrap(local.date(from: DateComponents(year: 2026, month: 10, day: 21, hour: 10)))
+        let start = try XCTUnwrap(local.date(from: DateComponents(year: 2026, month: 10, day: 22, hour: 11)))
+        let end = try XCTUnwrap(local.date(from: DateComponents(year: 2026, month: 10, day: 22, hour: 12)))
+        let storage = MemoStorage(directory: directory)
+        let calendar = FakeMemoCalendar()
+        let model = MemoModel(storage: storage, calendarSync: calendar)
+        model.draftTitle = "明天上午十一点到十二点, 合成面试"
+        XCTAssertTrue(model.addDraft(relativeTo: reference))
+        await model.synchronizePending()
+        let item = try XCTUnwrap(model.items.first)
+        XCTAssertEqual(item.title, "10月22日上午11:00-12:00 合成面试")
+        XCTAssertEqual(item.deadline, start)
+        XCTAssertEqual(item.calendarTiming?.end, end)
+        XCTAssertEqual(calendar.received.count, 1)
+        XCTAssertEqual(calendar.received.first?.0.title, item.title)
+        XCTAssertEqual(calendar.received.first?.1.start, start)
+        XCTAssertEqual(calendar.received.first?.1.end, end)
+        XCTAssertTrue(model.syncedIDs.contains(item.id))
+        XCTAssertTrue(model.draftTitle.isEmpty)
+        let reopened = MemoModel(storage: MemoStorage(directory: directory))
+        XCTAssertEqual(reopened.items.first?.title, item.title)
+        XCTAssertEqual(reopened.items.first?.calendarTiming, item.calendarTiming)
+        await model.synchronizePending()
+        XCTAssertEqual(calendar.received.count, 1)
+    }
+
+    @MainActor
     func testAddSavesBeforeSyncAndFailureCanBeRetriedWithoutLosingNote() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -92,6 +124,7 @@ final class MemoCalendarModelTests: XCTestCase {
         XCTAssertTrue(model.addDraft())
         let reopened = MemoModel(storage: MemoStorage(directory: directory))
         let manual = try XCTUnwrap(reopened.items.first)
+        XCTAssertEqual(manual.title, "明天14点到16点 合成事项")
         XCTAssertEqual(reopened.schedule(for: manual)?.end, parsed.start.addingTimeInterval(3600))
         let second = try XCTUnwrap(reopened.items.last)
         XCTAssertEqual(reopened.schedule(for: second)?.end, allDay.end)

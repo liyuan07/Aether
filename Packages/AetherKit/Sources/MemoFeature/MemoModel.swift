@@ -44,11 +44,22 @@ final class MemoModel: ObservableObject {
     }
 
     var draftResolution: MemoDateResolution {
+        draftInterpretation().resolution
+    }
+
+    var draftPreviewTitle: String {
+        let interpretation = draftInterpretation()
+        return draftHasDeadline ? interpretation.resolution.schedule?.summary ?? interpretation.title : interpretation.title
+    }
+
+    private func draftInterpretation(relativeTo now: Date = Date()) -> MemoDateInterpretation {
         if draftHasDeadline {
-            return .scheduled(MemoSchedule(start: draftDeadline, end: draftDeadline.addingTimeInterval(3600),
-                                           isAllDay: false, explanation: ""))
+            return MemoDateInterpretation(
+                resolution: .scheduled(MemoSchedule(start: draftDeadline, end: draftDeadline.addingTimeInterval(3600),
+                                                    isAllDay: false, explanation: "")),
+                title: draftTitle.trimmingCharacters(in: .whitespacesAndNewlines))
         }
-        return MemoDateParser().parse(draftTitle)
+        return MemoDateParser().interpret(draftTitle, relativeTo: now)
     }
 
     func schedule(for item: MemoItem) -> MemoSchedule? {
@@ -120,9 +131,11 @@ final class MemoModel: ObservableObject {
     }
 
     @discardableResult
-    func addDraft() -> Bool {
-        let schedule = draftResolution.schedule
-        let item = MemoItem(title: draftTitle.trimmingCharacters(in: .whitespacesAndNewlines), deadline: schedule?.start,
+    func addDraft(relativeTo now: Date = Date()) -> Bool {
+        guard !draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        let interpretation = draftInterpretation(relativeTo: now)
+        let schedule = interpretation.resolution.schedule
+        let item = MemoItem(title: interpretation.title, deadline: schedule?.start, createdAt: now,
                             calendarTiming: schedule.map { MemoCalendarTiming(end: $0.end, isAllDay: $0.isAllDay, timeZone: $0.timeZone) })
         guard !item.title.isEmpty, persist({ try storage.add(item) }) else { return false }
         calendarMessage = nil

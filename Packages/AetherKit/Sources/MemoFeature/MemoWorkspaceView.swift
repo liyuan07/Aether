@@ -126,9 +126,9 @@ struct MemoWorkspaceView: View {
                 .help(reason)
                 .font(.caption).foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
-        case .scheduled(let schedule):
+        case .scheduled:
             VStack(alignment: .leading, spacing: 4) {
-                Label(schedule.summary, systemImage: "calendar.badge.clock")
+                Label(model.draftPreviewTitle, systemImage: "calendar.badge.clock")
                     .font(.caption)
             }
             .fixedSize(horizontal: false, vertical: true)

@@ -42,6 +42,11 @@ final class MemoDateParserTests: XCTestCase {
         check("明天上午九点一刻 合成事项", date(2026, 10, 21, 9, 15), date(2026, 10, 21, 10, 15))
         check("后天晚上十一点到凌晨一点 合成事项", date(2026, 10, 22, 23), date(2026, 10, 23, 1))
         check("明天23:00-次日01:00 合成事项", date(2026, 10, 21, 23), date(2026, 10, 22, 1))
+        for value in ["明天上午十一点到十二点, 合成面试", "明早11点到12点 合成面试",
+                      "明天早晨11:30-12:00 合成面试"] {
+            let minute = value.contains("11:30") ? 30 : 0
+            check(value, date(2026, 10, 21, 11, minute), date(2026, 10, 21, 12))
+        }
     }
 
     func testAllDayYearMonthWeekAndLeapDay() {
@@ -68,11 +73,48 @@ final class MemoDateParserTests: XCTestCase {
                       "10月24日和10月25日 合成事项", "明天或后天 合成事项", "每周一9点 合成事项",
                       "农历八月十五 合成事项", "2025-10-24 合成事项", "今天9:00 合成事项",
                       "明天14:00-14:00 合成事项", "版本1.2.3 合成事项", "https://example.test/10:30",
-                      "比分10:19", "9:30 PM", "明天14点 UTC", "明天上午", "明天09:30:45", "10月24日下周六", "明天14点到13点", "明天14点到16", "明天9:30-11", "1.2.3", "下下个月20号", "明天上午12点", "明天晚上12点半"] {
+                      "比分10:19", "9:30 PM", "明天14点 UTC", "明天上午", "明天09:30:45", "10月24日下周六", "明天14点到13点", "明天14点到16", "明天9:30-11", "1.2.3", "下下个月20号", "明天上午12点", "明天晚上12点半",
+                      "明天上午11点到12点半", "明天上午11点到上午12点"] {
             guard case .needsReview = parser.parse(value, relativeTo: now) else {
                 XCTFail("Expected review for synthetic case: \(value)"); continue
             }
         }
+    }
+
+    func testRewrittenTitlesResolveRelativeDatesAndPreserveSubjects() throws {
+        let reference = date(2026, 10, 21, 10)
+        let cases = [
+            ("明天上午十一点到十二点, 合成面试", "10月22日上午11:00-12:00 合成面试"),
+            ("明早九点半，合成面试（第2轮）", "10月22日上午09:30-10:30 合成面试（第2轮）"),
+            ("明天上午十一点半 合成事项", "10月22日 11:30-12:30 合成事项"),
+            ("下周一14-16点 合成会议", "10月26日 14:00-16:00 合成会议"),
+            ("合成会议 明天14点到16点", "10月22日 14:00-16:00 合成会议"),
+            ("10月24日(周六)14:00-16:00 合成事项", "10月24日 14:00-16:00 合成事项"),
+            ("明天，合成截止", "10月22日 合成截止"),
+            ("明天晚上十一点到凌晨一点 合成值班", "10月22日 23:00-次日01:00 合成值班"),
+            ("明天11点到下午1点 合成事项", "10月22日 11:00-13:00 合成事项"),
+            ("明天14点 合成：第2轮，材料3份", "10月22日 14:00-15:00 合成：第2轮，材料3份"),
+            ("明天14点 ＡＰＩ（ガイド）👨‍💻 e\u{301}", "10月22日 14:00-15:00 ＡＰＩ（ガイド）👨‍💻 e\u{301}"),
+            ("👨‍💻 ＡＰＩ明天14点 合成事项", "10月22日 14:00-15:00 👨‍💻 ＡＰＩ 合成事项"),
+            ("下个月二号上午十点 合成事项", "11月2日上午10:00-11:00 合成事项"),
+            ("明年一月二日14点 合成事项", "2027年1月2日 14:00-15:00 合成事项"),
+            ("明天上午十一点到十二点", "10月22日上午11:00-12:00")
+        ]
+        for (input, expected) in cases {
+            let result = parser.interpret(input, relativeTo: reference)
+            XCTAssertEqual(result.title, expected, input)
+            let schedule = try XCTUnwrap(result.resolution.schedule, input)
+            let reparsed = try XCTUnwrap(parser.parse(result.title, relativeTo: reference).schedule, input)
+            XCTAssertEqual(reparsed.start, schedule.start, input)
+            XCTAssertEqual(reparsed.end, schedule.end, input)
+            XCTAssertEqual(reparsed.isAllDay, schedule.isAllDay, input)
+            XCTAssertEqual(parser.interpret(result.title, relativeTo: reference).title, result.title, input)
+        }
+        for input in ["2月30日 合成事项", "明天上午12点 合成事项", "合成事项 第2轮"] {
+            XCTAssertEqual(parser.interpret(input, relativeTo: reference).title, input)
+        }
+        XCTAssertEqual(parser.interpret("明天上午十一点 合成事项", relativeTo: date(2026, 12, 31, 10)).title,
+                       "2027年1月1日上午11:00-12:00 合成事项")
     }
 
     func testOrdinaryNumbersAndTextDoNotInventDates() {
