@@ -157,12 +157,13 @@ struct MemoWorkspaceView: View {
                 .help("拖动排序")
                 .accessibilityLabel("拖动排序")
             Button { model.complete(item) } label: {
-                Image(systemName: "circle")
+                Image(systemName: model.completingIDs.contains(item.id) ? "hourglass" : "circle")
                     .font(.title3).foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            .help("勾选后删除")
-            .accessibilityLabel("完成并删除：\(item.title)")
+            .disabled(model.completingIDs.contains(item.id))
+            .help("完成并取消关联日程")
+            .accessibilityLabel("完成并取消日程：\(item.title)")
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(item.title).font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)

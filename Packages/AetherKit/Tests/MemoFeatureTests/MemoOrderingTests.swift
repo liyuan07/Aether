@@ -5,6 +5,10 @@ import XCTest
 private final class RecordingMemoCalendar: MemoCalendarSyncing {
     var ids: [UUID] = []
     var failure: Error?
+    var cancelled: [UUID] = []
+    func cancel(_ item: MemoItem, schedule: MemoSchedule?) async throws {
+        cancelled.append(item.id)
+    }
     func sync(_ item: MemoItem, schedule: MemoSchedule) async throws {
         if let failure { throw failure }
         ids.append(item.id)

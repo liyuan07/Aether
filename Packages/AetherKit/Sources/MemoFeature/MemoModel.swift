@@ -13,6 +13,7 @@ final class MemoModel: ObservableObject {
     @Published var draftDeadline = Date()
     @Published private(set) var calendarMessage: String?
     @Published private(set) var syncingIDs: Set<UUID> = []
+    @Published private(set) var completingIDs: Set<UUID> = []
     @Published private(set) var syncedIDs: Set<UUID> = []
     @Published private(set) var items: [MemoItem] = []
     @Published private(set) var storageMessage: String?
@@ -90,8 +91,9 @@ final class MemoModel: ObservableObject {
         guard calendarSync != nil, !synchronizing, storageMessage == nil else { return }
         synchronizing = true
         defer { synchronizing = false }
+        guard await retryCompletions() else { return }
         var attempted: Set<UUID> = []
-        while let item = items.first(where: { !syncedIDs.contains($0.id) && !attempted.contains($0.id) }) {
+        while let item = items.first(where: { !syncedIDs.contains($0.id) && !completingIDs.contains($0.id) && !attempted.contains($0.id) }) {
             attempted.insert(item.id)
             guard schedule(for: item) != nil else { continue }
             if !(await syncCalendar(item)) { break }
@@ -101,13 +103,15 @@ final class MemoModel: ObservableObject {
     @discardableResult
     func syncCalendar(_ item: MemoItem, schedule: MemoSchedule? = nil) async -> Bool {
         guard let calendarSync, let schedule = schedule ?? self.schedule(for: item),
-              !syncingIDs.contains(item.id) else { return false }
+              !syncingIDs.contains(item.id), !completingIDs.contains(item.id) else { return false }
         syncingIDs.insert(item.id)
         defer { syncingIDs.remove(item.id) }
         do {
             try await calendarSync.sync(item, schedule: schedule)
-            syncedIDs.insert(item.id)
-            calendarMessage = nil
+            if !completingIDs.contains(item.id), items.contains(where: { $0.id == item.id }) {
+                syncedIDs.insert(item.id)
+                calendarMessage = nil
+            }
             return true
         } catch {
             calendarMessage = (error as? MemoCalendarError)?.errorDescription ?? "日历同步失败"
@@ -157,7 +161,47 @@ final class MemoModel: ObservableObject {
     }
 
     func complete(_ item: MemoItem) {
-        _ = persist { try storage.complete(id: item.id) }
+        guard !completingIDs.contains(item.id) else { return }
+        guard calendarSync != nil else {
+            _ = persist { try storage.complete(id: item.id) }
+            return
+        }
+        completingIDs.insert(item.id)
+        Task { await commitCompletion(item) }
+    }
+
+    private func retryCompletions() async -> Bool {
+        guard let calendarSync else { return true }
+        do {
+            let pending = try calendarSync.pendingCompletions(liveIDs: Set(items.map(\.id)))
+            for item in pending where !completingIDs.contains(item.id) {
+                completingIDs.insert(item.id)
+                if !(await commitCompletion(item)) { return false }
+            }
+            return true
+        } catch {
+            calendarMessage = (error as? MemoCalendarError)?.errorDescription ?? "日历取消失败"
+            return false
+        }
+    }
+
+    @discardableResult
+    private func commitCompletion(_ item: MemoItem) async -> Bool {
+        defer { completingIDs.remove(item.id) }
+        guard let calendarSync else { return false }
+        do {
+            try await calendarSync.cancel(item, schedule: schedule(for: item))
+            if items.contains(where: { $0.id == item.id }) {
+                guard persist({ try storage.complete(id: item.id) }) else { return false }
+            }
+            try calendarSync.finishCompletion(id: item.id)
+            syncedIDs.remove(item.id)
+            calendarMessage = nil
+            return true
+        } catch {
+            calendarMessage = (error as? MemoCalendarError)?.errorDescription ?? "日历取消失败"
+            return false
+        }
     }
 
     func reload() {

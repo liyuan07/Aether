@@ -6,6 +6,10 @@ private final class FakeMemoCalendar: MemoCalendarSyncing {
     var received: [(MemoItem, MemoSchedule)] = []
     var error: Error?
     var onSync: (() -> Void)?
+    var cancelled: [UUID] = []
+    func cancel(_ item: MemoItem, schedule: MemoSchedule?) async throws {
+        cancelled.append(item.id)
+    }
     func sync(_ item: MemoItem, schedule: MemoSchedule) async throws {
         received.append((item, schedule))
         onSync?()
@@ -45,8 +49,11 @@ final class MemoCalendarModelTests: XCTestCase {
         XCTAssertEqual(calendar.received.first?.1.end, calendar.received.last?.1.end)
         XCTAssertEqual(calendar.received.first?.1.isAllDay, calendar.received.last?.1.isAllDay)
         model.complete(item)
+        model.complete(item)
+        while model.completingIDs.contains(item.id) { await Task.yield() }
+        XCTAssertEqual(calendar.cancelled, [item.id])
         XCTAssertTrue(try storage.load().isEmpty)
-        XCTAssertEqual(calendar.received.count, 2, "Completing a memo must not write/delete a calendar event")
+        XCTAssertEqual(calendar.received.count, 2, "Completion must not create another calendar event")
     }
 
     @MainActor

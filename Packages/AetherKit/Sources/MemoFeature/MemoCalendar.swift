@@ -6,16 +6,22 @@ import Foundation
 protocol MemoCalendarSyncing {
     func sync(_ item: MemoItem, schedule: MemoSchedule) async throws
     func authorize() async throws
+    func cancel(_ item: MemoItem, schedule: MemoSchedule?) async throws
+    func pendingCompletions(liveIDs: Set<UUID>) throws -> [MemoItem]
+    func finishCompletion(id: UUID) throws
 }
 
 extension MemoCalendarSyncing {
     func authorize() async throws {}
+    func pendingCompletions(liveIDs: Set<UUID>) throws -> [MemoItem] { [] }
+    func finishCompletion(id: UUID) throws {}
 }
 
 @MainActor
 protocol MemoEventStore {
     func authorize() async throws
     func find(linkedIdentifier: String?, marker: URL, schedule: MemoSchedule) -> String?
+    func remove(linkedIdentifier: String?, marker: URL, schedule: MemoSchedule?) throws
     func create(title: String, marker: URL, schedule: MemoSchedule) throws -> String
     func repairLegacyAllDay(identifier: String, title: String, marker: URL, schedule: MemoSchedule) throws
 }
@@ -25,7 +31,7 @@ extension MemoEventStore {
 }
 
 enum MemoCalendarError: LocalizedError {
-    case permission, noCalendar, linksUnreadable, linksWriteFailed, saveFailed
+    case permission, noCalendar, linksUnreadable, linksWriteFailed, saveFailed, cancelFailed
     var errorDescription: String? {
         switch self {
         case .permission: "日历未授权"
@@ -33,6 +39,7 @@ enum MemoCalendarError: LocalizedError {
         case .linksUnreadable: "日历关联读取失败"
         case .linksWriteFailed: "日历关联保存失败"
         case .saveFailed: "日历写入失败"
+        case .cancelFailed: "日历取消失败"
         }
     }
 }
@@ -61,6 +68,19 @@ private final class NativeMemoEventStore: MemoEventStore {
         let predicate = store.predicateForEvents(withStart: schedule.start.addingTimeInterval(-86400),
                                                 end: schedule.end.addingTimeInterval(86400), calendars: nil)
         return store.events(matching: predicate).first { $0.url == marker }?.eventIdentifier
+    }
+
+    func remove(linkedIdentifier: String?, marker: URL, schedule: MemoSchedule?) throws {
+        var event = linkedIdentifier.flatMap { store.event(withIdentifier: $0) }
+        if event?.url != marker { event = nil }
+        if event == nil, let schedule,
+           let identifier = find(linkedIdentifier: nil, marker: marker, schedule: schedule) {
+            event = store.event(withIdentifier: identifier)
+        }
+        guard let event else { return } // Already absent is a successful cancellation.
+        guard event.url == marker, event.calendar.allowsContentModifications else { throw MemoCalendarError.cancelFailed }
+        do { try store.remove(event, span: .thisEvent, commit: true) }
+        catch { throw MemoCalendarError.cancelFailed }
     }
 
     func create(title: String, marker: URL, schedule: MemoSchedule) throws -> String {
@@ -118,9 +138,16 @@ final class MemoCalendar: MemoCalendarSyncing {
     private lazy var store: any MemoEventStore = injectedStore ?? NativeMemoEventStore()
     private let injectedStore: (any MemoEventStore)?
     private let file: URL
+    private var cancelledIDs: Set<UUID> = []
+    private struct Cancellation: Codable {
+        var item: MemoItem
+        var schedule: MemoSchedule?
+    }
     private struct Links: Codable {
         var version = 1
         var events: [String: String] = [:]
+        // Optional to decode existing version-1 association files without rewriting on read.
+        var cancellations: [String: Cancellation]?
     }
 
     init(directory: URL, store: (any MemoEventStore)? = nil) {
@@ -131,10 +158,11 @@ final class MemoCalendar: MemoCalendarSyncing {
     func authorize() async throws { try await store.authorize() }
 
     func sync(_ item: MemoItem, schedule: MemoSchedule) async throws {
-        _ = try readLinks()
+        guard !cancelledIDs.contains(item.id), try readLinks().cancellations?[item.id.uuidString] == nil else { return }
         try await store.authorize()
         // Re-read after authorization: another queued memo may have committed while we awaited it.
         var links = try readLinks()
+        guard !cancelledIDs.contains(item.id), links.cancellations?[item.id.uuidString] == nil else { return }
         let marker = URL(string: "aether://memo/\(item.id.uuidString)")!
         let linked = links.events[item.id.uuidString]
         let identifier: String
@@ -148,6 +176,53 @@ final class MemoCalendar: MemoCalendarSyncing {
             identifier = try store.create(title: item.title, marker: marker, schedule: schedule)
         }
         links.events[item.id.uuidString] = identifier
+        try writeLinks(links)
+    }
+
+    func pendingCompletions(liveIDs: Set<UUID>) throws -> [MemoItem] {
+        var links = try readLinks()
+        var changed = false
+        // Old versions removed the local memo but retained the association and event.
+        for id in links.events.keys {
+            guard let uuid = UUID(uuidString: id), !liveIDs.contains(uuid), links.cancellations?[id] == nil else { continue }
+            let item = MemoItem(id: uuid, title: "", createdAt: Date(timeIntervalSince1970: 0))
+            if links.cancellations == nil { links.cancellations = [:] }
+            links.cancellations?[id] = Cancellation(item: item, schedule: nil)
+            changed = true
+        }
+        if changed { try writeLinks(links) }
+        return (links.cancellations ?? [:]).values.map(\.item)
+    }
+
+    func cancel(_ item: MemoItem, schedule: MemoSchedule?) async throws {
+        var links = try readLinks()
+        let id = item.id.uuidString
+        if links.cancellations?[id] == nil {
+            if links.cancellations == nil { links.cancellations = [:] }
+            links.cancellations?[id] = Cancellation(item: item, schedule: schedule)
+            try writeLinks(links) // Commit intent before awaiting authorization or touching Calendar.
+        }
+        // Also invalidate an older sync awaiting authorization, even after the outbox
+        // has been cleared following a successful local completion.
+        cancelledIDs.insert(item.id)
+        let storedSchedule = links.cancellations?[id]?.schedule
+        guard links.events[id] != nil || storedSchedule != nil else { return }
+        try await store.authorize()
+        links = try readLinks()
+        try store.remove(linkedIdentifier: links.events[id], marker: URL(string: "aether://memo/\(id)")!,
+                         schedule: storedSchedule)
+        // Keep the intent until the local deletion commits. A retry cannot recreate the event.
+    }
+
+    func finishCompletion(id: UUID) throws {
+        var links = try readLinks()
+        links.events.removeValue(forKey: id.uuidString)
+        links.cancellations?.removeValue(forKey: id.uuidString)
+        if links.cancellations?.isEmpty == true { links.cancellations = nil }
+        try writeLinks(links)
+    }
+
+    private func writeLinks(_ links: Links) throws {
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
