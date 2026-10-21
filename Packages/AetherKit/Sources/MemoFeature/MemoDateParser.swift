@@ -12,12 +12,12 @@ struct MemoSchedule: Codable, Equatable {
         formatter.timeZone = TimeZone(identifier: timeZone)
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = isAllDay ? "yyyy年M月d日 全天" : "yyyy年M月d日 HH:mm"
+        formatter.dateFormat = isAllDay ? "yyyy年M月d日(EEE) 全天" : "yyyy年M月d日(EEE) HH:mm"
         let startText = formatter.string(from: start)
         guard !isAllDay else { return startText }
         var displayCalendar = Calendar(identifier: .gregorian)
         displayCalendar.timeZone = formatter.timeZone
-        formatter.dateFormat = displayCalendar.isDate(start, inSameDayAs: end) ? "HH:mm" : "M月d日 HH:mm"
+        formatter.dateFormat = displayCalendar.isDate(start, inSameDayAs: end) ? "HH:mm" : "M月d日(EEE) HH:mm"
         return startText + "–" + formatter.string(from: end)
     }
 }
@@ -39,7 +39,7 @@ struct MemoDateInterpretation {
 }
 
 /// Deterministic local grammar. Never let Calendar normalize an impossible date silently.
-/// Colon means clock time; dots and slashes mean month/day, never clock time.
+/// Dotted clocks require an explicit time context; bare dotted dates remain month/day.
 struct MemoDateParser {
     var calendar: Calendar = {
         var value = Calendar(identifier: .gregorian)
@@ -47,46 +47,74 @@ struct MemoDateParser {
         return value
     }()
     private let number = "[0-9零〇一二两三四五六七八九十]{1,4}"
+    private let period = "凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|晚间"
+
+    private struct ParsedContent {
+        let subject: String
+        var daySuffix = "日"
+    }
 
     func parse(_ input: String, relativeTo now: Date = Date()) -> MemoDateResolution {
         interpret(input, relativeTo: now).resolution
     }
 
     func interpret(_ input: String, relativeTo now: Date = Date()) -> MemoDateInterpretation {
-        var content: String?
+        var content: ParsedContent?
         let resolution = parse(input, relativeTo: now, content: &content)
         guard let schedule = resolution.schedule, let content else {
             return MemoDateInterpretation(resolution: resolution, title: input.trimmingCharacters(in: .whitespacesAndNewlines))
         }
+        return MemoDateInterpretation(resolution: resolution, title: formattedTitle(schedule, content: content, relativeTo: now))
+    }
+
+    /// Persisted timing is authoritative, including manual overrides and already-past events.
+    /// Reuse the grammar only to identify the old temporal spans, never to move the event.
+    func standardizedTitle(_ input: String, schedule: MemoSchedule, relativeTo reference: Date,
+                           requiringMatchingTiming: Bool = false) -> String {
+        var local = self
+        local.calendar.timeZone = TimeZone(identifier: schedule.timeZone) ?? calendar.timeZone
+        var content: ParsedContent?
+        let resolution = local.parse(input, relativeTo: reference, content: &content, allowPast: true)
+        if requiringMatchingTiming, let parsed = resolution.schedule,
+           (abs(parsed.start.timeIntervalSince(schedule.start)) >= 1 ||
+            abs(parsed.end.timeIntervalSince(schedule.end)) >= 1 || parsed.isAllDay != schedule.isAllDay) { return input }
+        if case .none = resolution { content = ParsedContent(subject: input.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        guard let content else { return input }
+        return local.formattedTitle(schedule, content: content, relativeTo: reference)
+    }
+
+    private func formattedTitle(_ schedule: MemoSchedule, content: ParsedContent, relativeTo reference: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.calendar = calendar
         formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = calendar.component(.year, from: schedule.start) == calendar.component(.year, from: now)
-            ? "M月d日" : "yyyy年M月d日"
+        formatter.dateFormat = calendar.component(.year, from: schedule.start) == calendar.component(.year, from: reference)
+            ? "M月d\(content.daySuffix)(EEE)" : "yyyy年M月d\(content.daySuffix)(EEE)"
         var title = formatter.string(from: schedule.start)
         if !schedule.isAllDay {
-            let hour = calendar.component(.hour, from: schedule.start)
-            let endHour = calendar.component(.hour, from: schedule.end)
-            // Keep morning ranges natural, including an endpoint at noon. Other ranges use 24-hour time.
-            if (1..<12).contains(hour), calendar.isDate(schedule.start, inSameDayAs: schedule.end),
-               endHour < 12 || (endHour == 12 && calendar.component(.minute, from: schedule.end) == 0) {
-                title += "上午"
-            } else { title += " " }
+            title += " "
             formatter.dateFormat = "HH:mm"
             title += formatter.string(from: schedule.start) + "-"
             if !calendar.isDate(schedule.start, inSameDayAs: schedule.end) { title += "次日" }
             title += formatter.string(from: schedule.end)
         }
-        if !content.isEmpty { title += " " + content }
-        return MemoDateInterpretation(resolution: resolution, title: title)
+        if !content.subject.isEmpty {
+            title += (schedule.isAllDay && content.subject.hasPrefix("截止") ? "" : " ") + content.subject
+        }
+        return title
     }
 
-    private func parse(_ input: String, relativeTo now: Date, content: inout String?) -> MemoDateResolution {
+    private func parse(_ input: String, relativeTo now: Date, content: inout ParsedContent?, allowPast: Bool = false) -> MemoDateResolution {
         var source = ParsingSource(input)
         for (short, full) in [("今晚", "今天晚上"), ("明晚", "明天晚上"), ("今早", "今天早上"), ("明早", "明天早上"), ("今晨", "今天早晨")] {
             source.replace(short, with: full)
         }
+        // Context disambiguates 18.15 as a clock while 10.23 remains a date.
+        // Normalize before date matching, and retain source ownership for title extraction.
+        source.replace("((?:\(period))\\s*)([0-9]{1,2})\\.([0-9]{2})(?![0-9./])", with: "$1$2:$3")
+        let dayContext = "今天|今日|明天|明日|后天|(?:本|这|下|上)?(?:周|星期|礼拜)[一二三四五六日天1-7]|\(number)[日号]"
+        source.replace("((?:\(dayContext))\\s*)(1[3-9]|2[0-3])\\.([0-9]{2})(?![0-9./])", with: "$1$2:$3")
+        source.replace("([0-9]{1,2}(?::[0-9]{2}|[点时])\\s*[-~～—–至到]\\s*(?:(?:次日|第二天)\\s*)?)([0-9]{1,2})\\.([0-9]{2})(?![0-9./])", with: "$1$2:$3")
         var text = source.text
         if !matches("大后天|大前天|下下|上上", text).isEmpty {
             return .needsReview("该相对日期请手动设置")
@@ -122,7 +150,9 @@ struct MemoDateParser {
         var requestedDay = 0
         var requestedYear = calendar.component(.year, from: now)
         var timeText = text
+        var daySuffix = "日"
         if let match = dateMatches.first {
+            daySuffix = capture(match, 0, text).contains("号") ? "号" : "日"
             hasDay = true
             let year = capture(match, 1, text)
             let month = capture(match, 2, text)
@@ -194,7 +224,6 @@ struct MemoDateParser {
         if !matches("https?://\\S*\\d[:/.]\\d|\\d+:\\d+:\\d+|\\d+\\s*[:：]\\s*\\d+\\s*(?:的)?(?:比例|比分)|比分|比例|版本|\\d+\\s*(?:月|日|号)\\s*(?:或|和|、|/)|(?:今天|明天|后天|周[一二三四五六日天])\\s*(?:或|和|、)", text).isEmpty {
             return .needsReview("时间表达可能有歧义，请手动设置")
         }
-        let period = "凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|晚间"
         let timePattern = "(?<![0-9A-Za-z:/.])(?:((?:\(period)))\\s*)?(\(number))\\s*(?::\\s*([0-9]{1,2})(?![0-9])|[点时]\\s*(半|一刻|三刻|\(number)\\s*分?)?)(?![0-9])"
         // Expand an abbreviated first endpoint, e.g. 14-16点 / 下午2至4点.
         source.text = timeText // Date/weekday masking preserves UTF-16 offsets.
@@ -227,8 +256,8 @@ struct MemoDateParser {
         let cleanedSubject = source.originalSubject(masked: subject).trimmingCharacters(in: subjectEdges)
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
         guard let first = times.first else {
-            guard day >= calendar.startOfDay(for: now) else { return .needsReview("日期已过去，请确认后手动设置") }
-            content = cleanedSubject
+            guard allowPast || day >= calendar.startOfDay(for: now) else { return .needsReview("日期已过去，请确认后手动设置") }
+            content = ParsedContent(subject: cleanedSubject, daySuffix: daySuffix)
             return .scheduled(MemoSchedule(start: day, end: calendar.date(byAdding: .day, value: 1, to: day)!, isAllDay: true, explanation: (notes + ["未写小时，创建全天日程"]).joined(separator: "；"), timeZone: calendar.timeZone.identifier))
         }
         func clock(_ match: NSTextCheckingResult, inherited: String = "", isEnd: Bool = false) -> (Int, Int)? {
@@ -238,7 +267,8 @@ struct MemoDateParser {
             let part = capture(match, 4, timeText).replacingOccurrences(of: "分", with: "").trimmingCharacters(in: .whitespaces)
             let minute = !minuteText.isEmpty ? Int(minuteText) : (["": 0, "半": 30, "一刻": 15, "三刻": 45][part] ?? integer(part))
             if !p.isEmpty {
-                guard (0...12).contains(hour) else { return nil }
+                guard (0...23).contains(hour) else { return nil }
+                if hour > 12, !["下午", "傍晚", "晚上", "晚间"].contains(p) { return nil }
                 if ["晚上", "晚间", "傍晚"].contains(p), hour == 12 { return nil }
                 if ["下午", "傍晚", "晚上", "晚间"].contains(p), hour < 12 { hour += 12 }
                 if p == "中午", hour < 11 { hour += 12 }
@@ -285,8 +315,8 @@ struct MemoDateParser {
             guard last > start, last.timeIntervalSince(start) <= 24 * 3600 else { return .needsReview("时间段为空或超过一天，请手动设置") }
             end = last
         } else { notes.append("未写结束时间，默认一小时") }
-        guard start >= now else { return .needsReview("时间已过去，请确认后手动设置") }
-        content = cleanedSubject
+        guard allowPast || start >= now else { return .needsReview("时间已过去，请确认后手动设置") }
+        content = ParsedContent(subject: cleanedSubject, daySuffix: daySuffix)
         return .scheduled(MemoSchedule(start: start, end: end, isAllDay: false, explanation: notes.joined(separator: "；"), timeZone: calendar.timeZone.identifier))
     }
 

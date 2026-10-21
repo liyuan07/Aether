@@ -19,8 +19,10 @@ public enum MemoStorageError: LocalizedError {
 public final class MemoStorage {
     private let lock = NSRecursiveLock()
     private let core: UnsafeMutableRawPointer?
+    private let directory: URL
 
     public init(directory: URL) {
+        self.directory = directory
         core = directory.withUnsafeFileSystemRepresentation { aether_memo_create($0) }
     }
     deinit { aether_memo_destroy(core) }
@@ -38,6 +40,27 @@ public final class MemoStorage {
             try check(withRecord(item) { aether_memo_writer_append(writer, $0) })
         }
         try check(aether_memo_save_records(core, writer))
+    }
+
+    /// Keep the exact previous file before a title migration. A failed backup blocks the save.
+    /// New backups never replace an earlier upgrade's recovery copy.
+    func saveTitleMigration(_ items: [MemoItem]) throws {
+        lock.lock(); defer { lock.unlock() }
+        try check(aether_memo_load_records(core))
+        let file = directory.appendingPathComponent("items.json")
+        let backups = directory.appendingPathComponent("title-backups", isDirectory: true)
+        do {
+            let source = try file.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
+            guard source.isSymbolicLink != true, source.isRegularFile == true else { throw MemoStorageError.writeFailed }
+            try FileManager.default.createDirectory(at: backups, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let target = try backups.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+            guard target.isSymbolicLink != true, target.isDirectory == true else { throw MemoStorageError.writeFailed }
+            let copy = backups.appendingPathComponent("items-\(UUID().uuidString).json")
+            try Data(contentsOf: file).write(to: copy, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: copy.path)
+        } catch { throw MemoStorageError.writeFailed }
+        try save(items)
     }
     func add(_ item: MemoItem) throws {
         lock.lock(); defer { lock.unlock() }

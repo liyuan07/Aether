@@ -48,16 +48,16 @@ final class MemoModel: ObservableObject {
     }
 
     var draftPreviewTitle: String {
-        let interpretation = draftInterpretation()
-        return draftHasDeadline ? interpretation.resolution.schedule?.summary ?? interpretation.title : interpretation.title
+        draftInterpretation().title
     }
 
     private func draftInterpretation(relativeTo now: Date = Date()) -> MemoDateInterpretation {
         if draftHasDeadline {
+            let schedule = MemoSchedule(start: draftDeadline, end: draftDeadline.addingTimeInterval(3600),
+                                        isAllDay: false, explanation: "")
             return MemoDateInterpretation(
-                resolution: .scheduled(MemoSchedule(start: draftDeadline, end: draftDeadline.addingTimeInterval(3600),
-                                                    isAllDay: false, explanation: "")),
-                title: draftTitle.trimmingCharacters(in: .whitespacesAndNewlines))
+                resolution: .scheduled(schedule),
+                title: MemoDateParser().standardizedTitle(draftTitle, schedule: schedule, relativeTo: now))
         }
         return MemoDateParser().interpret(draftTitle, relativeTo: now)
     }
@@ -77,10 +77,11 @@ final class MemoModel: ObservableObject {
 
     // Resolve legacy notes once, in one atomic save, before ordering or calendar writes.
     private func resolved(_ item: MemoItem) -> MemoItem {
-        guard item.calendarTiming == nil, let schedule = schedule(for: item) else { return item }
+        guard let schedule = schedule(for: item) else { return item }
         var result = item
         result.deadline = schedule.start
         result.calendarTiming = MemoCalendarTiming(end: schedule.end, isAllDay: schedule.isAllDay, timeZone: schedule.timeZone)
+        result.title = MemoDateParser().standardizedTitle(item.title, schedule: schedule, relativeTo: item.createdAt)
         return result
     }
 
@@ -221,9 +222,12 @@ final class MemoModel: ObservableObject {
         do {
             let snapshot = try storage.presentation(reloading: true)
             let updated = snapshot.items.map(resolved)
-            if updated != snapshot.items { try storage.save(updated) }
+            let renamedIDs = Set(zip(snapshot.items, updated).filter { $0.0.title != $0.1.title }.map { $0.0.id })
+            if !renamedIDs.isEmpty { try storage.saveTitleMigration(updated) }
+            else if updated != snapshot.items { try storage.save(updated) }
             let presentation = try storage.presentation()
             items = presentation.items
+            syncedIDs.subtract(renamedIDs)
             refreshOrder()
             storageMessage = nil
         } catch { storageMessage = error.localizedDescription }

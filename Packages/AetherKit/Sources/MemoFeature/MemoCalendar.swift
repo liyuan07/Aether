@@ -24,10 +24,12 @@ protocol MemoEventStore {
     func remove(linkedIdentifier: String?, marker: URL, schedule: MemoSchedule?) throws
     func create(title: String, marker: URL, schedule: MemoSchedule) throws -> String
     func repairLegacyAllDay(identifier: String, title: String, marker: URL, schedule: MemoSchedule) throws
+    func standardizeTitle(identifier: String, item: MemoItem, marker: URL, schedule: MemoSchedule) throws
 }
 
 extension MemoEventStore {
     func repairLegacyAllDay(identifier: String, title: String, marker: URL, schedule: MemoSchedule) throws {}
+    func standardizeTitle(identifier: String, item: MemoItem, marker: URL, schedule: MemoSchedule) throws {}
 }
 
 enum MemoCalendarError: LocalizedError {
@@ -129,10 +131,21 @@ private final class NativeMemoEventStore: MemoEventStore {
         catch { throw MemoCalendarError.saveFailed }
     }
 
+    func standardizeTitle(identifier: String, item: MemoItem, marker: URL, schedule: MemoSchedule) throws {
+        guard let event = store.event(withIdentifier: identifier), event.url == marker,
+              event.calendar.allowsContentModifications,
+              MemoCalendarTitleUpdate.isEligible(item: item, schedule: schedule, actualTitle: event.title,
+                                                  actualStart: event.startDate, actualEnd: event.endDate,
+                                                  isAllDay: event.isAllDay, hasRecurrence: event.hasRecurrenceRules) else { return }
+        event.title = item.title
+        do { try store.save(event, span: .thisEvent) }
+        catch { throw MemoCalendarError.saveFailed }
+    }
+
 }
 
 /// The URL marker recovers a save interrupted before the local link commits.
-/// Existing events preserve user edits; only the exact legacy all-day encoding is repaired.
+/// Existing events preserve user edits; only equivalent titles and legacy all-day encoding are repaired.
 @MainActor
 final class MemoCalendar: MemoCalendarSyncing {
     private lazy var store: any MemoEventStore = injectedStore ?? NativeMemoEventStore()
@@ -167,6 +180,7 @@ final class MemoCalendar: MemoCalendarSyncing {
         let linked = links.events[item.id.uuidString]
         let identifier: String
         if let existing = store.find(linkedIdentifier: linked, marker: marker, schedule: schedule) {
+            try store.standardizeTitle(identifier: existing, item: item, marker: marker, schedule: schedule)
             if schedule.isAllDay {
                 try store.repairLegacyAllDay(identifier: existing, title: item.title, marker: marker, schedule: schedule)
             }
@@ -243,6 +257,23 @@ final class MemoCalendar: MemoCalendarSyncing {
             guard links.version == 1 else { throw MemoCalendarError.linksUnreadable }
             return links
         } catch { throw MemoCalendarError.linksUnreadable }
+    }
+}
+
+/// Title migration never creates another event or overwrites renamed, moved or recurring events.
+enum MemoCalendarTitleUpdate {
+    static func isEligible(item: MemoItem, schedule: MemoSchedule, actualTitle: String?,
+                           actualStart: Date?, actualEnd: Date?, isAllDay: Bool, hasRecurrence: Bool) -> Bool {
+        guard !hasRecurrence, let actualTitle, actualTitle != item.title,
+              let actualStart, let actualEnd,
+              MemoDateParser().standardizedTitle(actualTitle, schedule: schedule, relativeTo: item.createdAt,
+                                                  requiringMatchingTiming: true) == item.title else { return false }
+        let dates = MemoEventTiming.dates(for: schedule)
+        let sameTiming = isAllDay == schedule.isAllDay &&
+            abs(actualStart.timeIntervalSince(dates.start)) < 1 && abs(actualEnd.timeIntervalSince(dates.end)) < 1
+        return sameTiming || MemoEventTiming.isLegacyAllDay(schedule: schedule, actualStart: actualStart,
+                                                           actualEnd: actualEnd, isAllDay: isAllDay,
+                                                           sameTitle: true, hasRecurrence: false)
     }
 }
 

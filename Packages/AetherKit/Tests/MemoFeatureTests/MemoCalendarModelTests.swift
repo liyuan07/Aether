@@ -19,6 +19,82 @@ private final class FakeMemoCalendar: MemoCalendarSyncing {
 
 final class MemoCalendarModelTests: XCTestCase {
     @MainActor
+    func testExistingTitlesMigrateOnceWithBackupAndKeepStoredDatesAndIdentity() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = .current
+        func date(_ day: Int, _ hour: Int = 0, _ minute: Int = 0) -> Date {
+            local.date(from: DateComponents(year: 2026, month: 10, day: day, hour: hour, minute: minute))!
+        }
+        func item(_ title: String, day: Int, hour: Int, endHour: Int, allDay: Bool = false) -> MemoItem {
+            MemoItem(title: title, deadline: date(day, hour), createdAt: date(21, 10),
+                     calendarTiming: MemoCalendarTiming(end: date(allDay ? day + 1 : day, endHour),
+                                                       isAllDay: allDay, timeZone: local.timeZone.identifier))
+        }
+        let original = [item("10月22日（周四）14-16点 合成笔试", day: 22, hour: 14, endHour: 16),
+                        item("10月23号截止 合成申请", day: 23, hour: 0, endHour: 0, allDay: true),
+                        item("10月24日周六 14-16点 合成笔试", day: 24, hour: 14, endHour: 16),
+                        item("10月27日 14点 合成面试", day: 27, hour: 14, endHour: 15),
+                        MemoItem(title: "合成普通事项", createdAt: date(21))]
+        let storage = MemoStorage(directory: directory)
+        try storage.save(original)
+        let file = directory.appendingPathComponent("items.json")
+        let oldBytes = try Data(contentsOf: file)
+        let calendar = FakeMemoCalendar()
+        let model = MemoModel(storage: storage, calendarSync: calendar)
+        XCTAssertEqual(model.items.map(\.title), ["10月22日(周四) 14:00-16:00 合成笔试",
+                                                 "10月23号(周五)截止 合成申请",
+                                                 "10月24日(周六) 14:00-16:00 合成笔试",
+                                                 "10月27日(周二) 14:00-15:00 合成面试", "合成普通事项"])
+        XCTAssertEqual(model.items.map(\.id), original.map(\.id))
+        XCTAssertEqual(model.items.map(\.deadline), original.map(\.deadline))
+        XCTAssertEqual(model.items.map(\.calendarTiming), original.map(\.calendarTiming))
+        XCTAssertEqual(model.items.map(\.createdAt), original.map(\.createdAt))
+        let backups = directory.appendingPathComponent("title-backups")
+        let copies = try FileManager.default.contentsOfDirectory(at: backups, includingPropertiesForKeys: nil)
+        XCTAssertEqual(copies.count, 1)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(copies.first)), oldBytes)
+        let updatedBytes = try Data(contentsOf: file)
+        await model.activate()
+        await model.activate()
+        XCTAssertEqual(calendar.received.count, 4)
+        XCTAssertEqual(calendar.received.map { $0.0.title }, Array(model.items.prefix(4)).map(\.title))
+        XCTAssertEqual(try Data(contentsOf: file), updatedBytes)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: backups.path).count, 1)
+        let reopened = MemoModel(storage: MemoStorage(directory: directory))
+        XCTAssertEqual(reopened.items, model.items)
+    }
+
+    @MainActor
+    func testFailedMigrationBackupPreservesOriginalAndDoesNotSynchronize() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let storage = MemoStorage(directory: directory)
+        let reference = Date(timeIntervalSince1970: 1_900_000_000)
+        try storage.save([MemoItem(title: "明天14点 合成事项", createdAt: reference)])
+        let file = directory.appendingPathComponent("items.json")
+        let original = try Data(contentsOf: file)
+        try Data("synthetic obstruction".utf8).write(to: directory.appendingPathComponent("title-backups"))
+        let calendar = FakeMemoCalendar()
+        let model = MemoModel(storage: storage, calendarSync: calendar)
+        await model.activate()
+        XCTAssertNotNil(model.storageMessage)
+        XCTAssertTrue(calendar.received.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), original)
+        let backups = directory.appendingPathComponent("title-backups")
+        try FileManager.default.removeItem(at: backups)
+        let outside = directory.appendingPathComponent("untouched")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: backups, withDestinationURL: outside)
+        await model.activate()
+        XCTAssertNotNil(model.storageMessage)
+        XCTAssertTrue(calendar.received.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), original)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: outside.path).isEmpty)
+    }
+
+    @MainActor
     func testRewrittenDraftIsPersistedAndSentToCalendarWithTheSameTiming() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -34,7 +110,7 @@ final class MemoCalendarModelTests: XCTestCase {
         XCTAssertTrue(model.addDraft(relativeTo: reference))
         await model.synchronizePending()
         let item = try XCTUnwrap(model.items.first)
-        XCTAssertEqual(item.title, "10月22日上午11:00-12:00 合成面试")
+        XCTAssertEqual(item.title, "10月22日(周四) 11:00-12:00 合成面试")
         XCTAssertEqual(item.deadline, start)
         XCTAssertEqual(item.calendarTiming?.end, end)
         XCTAssertEqual(calendar.received.count, 1)
@@ -124,7 +200,8 @@ final class MemoCalendarModelTests: XCTestCase {
         XCTAssertTrue(model.addDraft())
         let reopened = MemoModel(storage: MemoStorage(directory: directory))
         let manual = try XCTUnwrap(reopened.items.first)
-        XCTAssertEqual(manual.title, "明天14点到16点 合成事项")
+        XCTAssertTrue(manual.title.contains("14:00-15:00 合成事项"))
+        XCTAssertFalse(manual.title.contains("明天"))
         XCTAssertEqual(reopened.schedule(for: manual)?.end, parsed.start.addingTimeInterval(3600))
         let second = try XCTUnwrap(reopened.items.last)
         XCTAssertEqual(reopened.schedule(for: second)?.end, allDay.end)

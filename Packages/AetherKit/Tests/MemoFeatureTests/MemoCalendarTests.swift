@@ -12,6 +12,10 @@ private final class FakeEventStore: MemoEventStore {
     var authorized = 0
     var permissionDenied = false
     var repaired: [String] = []
+    var standardized: [String] = []
+    func standardizeTitle(identifier: String, item: MemoItem, marker: URL, schedule: MemoSchedule) throws {
+        standardized.append(item.title)
+    }
     func authorize() async throws {
         authorized += 1
         if pauseAuthorization { await withCheckedContinuation { authorizationGate = $0 } }
@@ -218,6 +222,49 @@ final class MemoCalendarTests: XCTestCase {
         try await service.sync(item, schedule: day)
         XCTAssertEqual(store.created, 0)
         XCTAssertEqual(store.repaired, ["synthetic-existing-event", "synthetic-existing-event"])
+        XCTAssertEqual(store.standardized, [item.title, item.title])
+    }
+
+    func testTitleUpdateOnlyAcceptsEquivalentTitlesWithUnchangedTiming() throws {
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        func date(_ day: Int, _ hour: Int) -> Date {
+            local.date(from: DateComponents(year: 2026, month: 10, day: day, hour: hour))!
+        }
+        let schedule = MemoSchedule(start: date(24, 14), end: date(24, 16), isAllDay: false,
+                                    explanation: "", timeZone: local.timeZone.identifier)
+        let item = MemoItem(title: "10月24日(周六) 14:00-16:00 合成事项", deadline: schedule.start, createdAt: date(21, 10))
+        func eligible(_ title: String, start: Date? = nil, end: Date? = nil, recurring: Bool = false) -> Bool {
+            MemoCalendarTitleUpdate.isEligible(item: item, schedule: schedule, actualTitle: title,
+                                               actualStart: start ?? schedule.start, actualEnd: end ?? schedule.end,
+                                               isAllDay: false, hasRecurrence: recurring)
+        }
+        XCTAssertTrue(eligible("10月24日周六 14-16点 合成事项"))
+        XCTAssertTrue(eligible("10月24日（周六）14:00-16:00 合成事项"))
+        XCTAssertFalse(eligible(item.title))
+        XCTAssertFalse(eligible("10月24日 14-16点 合成改名事项"))
+        XCTAssertFalse(eligible("10月25日 14-16点 合成事项"))
+        XCTAssertFalse(eligible("10月24日 15-16点 合成事项"))
+        XCTAssertFalse(eligible("10月24日 14-16点 合成事项", start: date(25, 14)))
+        XCTAssertFalse(eligible("10月24日 14-16点 合成事项", end: date(24, 17)))
+        XCTAssertFalse(eligible("10月24日 14-16点 合成事项", recurring: true))
+    }
+
+    func testAllDayTitleUpdateAcceptsFloatingDatesAndLegacyTiming() {
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let start = local.date(from: DateComponents(year: 2026, month: 10, day: 23))!
+        let end = local.date(byAdding: .day, value: 1, to: start)!
+        let reference = local.date(byAdding: .day, value: -2, to: start)!
+        let schedule = MemoSchedule(start: start, end: end, isAllDay: true, explanation: "", timeZone: local.timeZone.identifier)
+        let item = MemoItem(title: "10月23号(周五)截止 合成申请", deadline: start, createdAt: reference)
+        let dates = MemoEventTiming.dates(for: schedule)
+        XCTAssertTrue(MemoCalendarTitleUpdate.isEligible(item: item, schedule: schedule,
+            actualTitle: "10月23号截止 合成申请", actualStart: dates.start, actualEnd: dates.end,
+            isAllDay: true, hasRecurrence: false))
+        XCTAssertTrue(MemoCalendarTitleUpdate.isEligible(item: item, schedule: schedule,
+            actualTitle: "10月23号截止 合成申请", actualStart: start, actualEnd: end.addingTimeInterval(-60),
+            isAllDay: false, hasRecurrence: false))
     }
 
     @MainActor

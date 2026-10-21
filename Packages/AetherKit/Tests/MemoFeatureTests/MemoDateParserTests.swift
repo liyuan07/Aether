@@ -84,21 +84,21 @@ final class MemoDateParserTests: XCTestCase {
     func testRewrittenTitlesResolveRelativeDatesAndPreserveSubjects() throws {
         let reference = date(2026, 10, 21, 10)
         let cases = [
-            ("明天上午十一点到十二点, 合成面试", "10月22日上午11:00-12:00 合成面试"),
-            ("明早九点半，合成面试（第2轮）", "10月22日上午09:30-10:30 合成面试（第2轮）"),
-            ("明天上午十一点半 合成事项", "10月22日 11:30-12:30 合成事项"),
-            ("下周一14-16点 合成会议", "10月26日 14:00-16:00 合成会议"),
-            ("合成会议 明天14点到16点", "10月22日 14:00-16:00 合成会议"),
-            ("10月24日(周六)14:00-16:00 合成事项", "10月24日 14:00-16:00 合成事项"),
-            ("明天，合成截止", "10月22日 合成截止"),
-            ("明天晚上十一点到凌晨一点 合成值班", "10月22日 23:00-次日01:00 合成值班"),
-            ("明天11点到下午1点 合成事项", "10月22日 11:00-13:00 合成事项"),
-            ("明天14点 合成：第2轮，材料3份", "10月22日 14:00-15:00 合成：第2轮，材料3份"),
-            ("明天14点 ＡＰＩ（ガイド）👨‍💻 e\u{301}", "10月22日 14:00-15:00 ＡＰＩ（ガイド）👨‍💻 e\u{301}"),
-            ("👨‍💻 ＡＰＩ明天14点 合成事项", "10月22日 14:00-15:00 👨‍💻 ＡＰＩ 合成事项"),
-            ("下个月二号上午十点 合成事项", "11月2日上午10:00-11:00 合成事项"),
-            ("明年一月二日14点 合成事项", "2027年1月2日 14:00-15:00 合成事项"),
-            ("明天上午十一点到十二点", "10月22日上午11:00-12:00")
+            ("明天上午十一点到十二点, 合成面试", "10月22日(周四) 11:00-12:00 合成面试"),
+            ("明早九点半，合成面试（第2轮）", "10月22日(周四) 09:30-10:30 合成面试（第2轮）"),
+            ("明天上午十一点半 合成事项", "10月22日(周四) 11:30-12:30 合成事项"),
+            ("下周一14-16点 合成会议", "10月26日(周一) 14:00-16:00 合成会议"),
+            ("合成会议 明天14点到16点", "10月22日(周四) 14:00-16:00 合成会议"),
+            ("10月24日(周六)14:00-16:00 合成事项", "10月24日(周六) 14:00-16:00 合成事项"),
+            ("明天，合成截止", "10月22日(周四) 合成截止"),
+            ("明天晚上十一点到凌晨一点 合成值班", "10月22日(周四) 23:00-次日01:00 合成值班"),
+            ("明天11点到下午1点 合成事项", "10月22日(周四) 11:00-13:00 合成事项"),
+            ("明天14点 合成：第2轮，材料3份", "10月22日(周四) 14:00-15:00 合成：第2轮，材料3份"),
+            ("明天14点 ＡＰＩ（ガイド）👨‍💻 e\u{301}", "10月22日(周四) 14:00-15:00 ＡＰＩ（ガイド）👨‍💻 e\u{301}"),
+            ("👨‍💻 ＡＰＩ明天14点 合成事项", "10月22日(周四) 14:00-15:00 👨‍💻 ＡＰＩ 合成事项"),
+            ("下个月二号上午十点 合成事项", "11月2号(周一) 10:00-11:00 合成事项"),
+            ("明年一月二日14点 合成事项", "2027年1月2日(周六) 14:00-15:00 合成事项"),
+            ("明天上午十一点到十二点", "10月22日(周四) 11:00-12:00")
         ]
         for (input, expected) in cases {
             let result = parser.interpret(input, relativeTo: reference)
@@ -114,13 +114,43 @@ final class MemoDateParserTests: XCTestCase {
             XCTAssertEqual(parser.interpret(input, relativeTo: reference).title, input)
         }
         XCTAssertEqual(parser.interpret("明天上午十一点 合成事项", relativeTo: date(2026, 12, 31, 10)).title,
-                       "2027年1月1日上午11:00-12:00 合成事项")
+                       "2027年1月1日(周五) 11:00-12:00 合成事项")
     }
 
     func testOrdinaryNumbersAndTextDoNotInventDates() {
         for value in ["合成事项", "整理第19份材料", "2027届合成招聘", "预算300元", "记录方案设计"] {
             XCTAssertEqual(parser.parse(value, relativeTo: now), .none, value)
         }
+    }
+
+    func testDottedClocksUseTimeContextWithoutChangingBareDottedDates() throws {
+        for value in ["周六下午18.15 合成面试", "星期六晚上18.15 合成面试", "周六18.15 合成面试",
+                      "周六下午6.15 合成面试", "10月24日18.15 合成面试", "周六下午１８．１５ 合成面试"] {
+            check(value, date(2026, 10, 24, 18, 15), date(2026, 10, 24, 19, 15))
+            XCTAssertEqual(parser.interpret(value, relativeTo: now).title, "10月24日(周六) 18:15-19:15 合成面试")
+        }
+        for value in ["周六下午18.15-19.45 合成面试", "周六18:15至19.45 合成面试"] {
+            check(value, date(2026, 10, 24, 18, 15), date(2026, 10, 24, 19, 45))
+        }
+        check("明天上午9.30 合成事项", date(2026, 10, 21, 9, 30), date(2026, 10, 21, 10, 30))
+        check("10.23截止 合成事项", date(2026, 10, 23), date(2026, 10, 24), allDay: true)
+        for value in ["周六上午18.15 合成事项", "周六下午25.15 合成事项", "周六下午18.75 合成事项",
+                      "周六下午18.15.30 合成事项", "版本18.15", "预算18.15元", "https://example.test/18.15"] {
+            XCTAssertNil(parser.parse(value, relativeTo: now).schedule, value)
+        }
+    }
+
+    func testAllDayDeadlineWeekdayAndStoredTimingNormalization() throws {
+        let reference = date(2026, 10, 21, 10)
+        let result = parser.interpret("10月23号截止 合成事项", relativeTo: reference)
+        XCTAssertEqual(result.title, "10月23号(周五)截止 合成事项")
+        let schedule = try XCTUnwrap(result.resolution.schedule)
+        XCTAssertEqual(schedule.summary, "2026年10月23日(周五) 全天")
+        XCTAssertEqual(parser.standardizedTitle(result.title, schedule: schedule, relativeTo: reference), result.title)
+        let old = MemoSchedule(start: date(2025, 10, 23, 14), end: date(2025, 10, 23, 16),
+                               isAllDay: false, explanation: "", timeZone: "Asia/Shanghai")
+        XCTAssertEqual(parser.standardizedTitle("2025年10月23日 14-16点 合成事项", schedule: old, relativeTo: reference),
+                       "2025年10月23日(周四) 14:00-16:00 合成事项")
     }
 
     func testDSTMissingHourDoesNotSilentlyBecomeAnotherTime() {
