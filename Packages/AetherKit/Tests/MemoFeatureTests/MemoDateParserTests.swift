@@ -234,4 +234,25 @@ final class MemoDateParserTests: XCTestCase {
         XCTAssertEqual(local.component(.day, from: schedule.end), 15)
         XCTAssertEqual(local.component(.hour, from: schedule.end), 18)
     }
+
+    func testClockFollowedByBareDurationDoesNotNeedConnectorWords() throws {
+        let reference = date(2026, 10, 22, 18)
+        for input in ["今天下午五点 72小时 合成测评", "今天下午五点72小时 合成测评", "今天下午17:00，72小时 合成测评",
+                      "今天下午17.00 ７２个小时 合成测评", "今天下午五点 七十二小时 合成测评", "今天下午五点 3天 合成测评"] {
+            let result = parser.interpret(input, relativeTo: reference)
+            let schedule = try XCTUnwrap(result.resolution.schedule, input)
+            XCTAssertEqual(schedule.start, date(2026, 10, 22, 17), input)
+            XCTAssertEqual(schedule.end, date(2026, 10, 25, 17), input)
+            XCTAssertEqual(result.title, "10月22日(周四) 17:00-10月25日(周日) 17:00 合成测评", input)
+            XCTAssertEqual(parser.interpret(result.title, relativeTo: reference).title, result.title)
+        }
+        XCTAssertEqual(parser.parse("今天下午五点 1.5小时 合成事项", relativeTo: date(2026, 10, 22, 17)).schedule?.end,
+                       date(2026, 10, 22, 18, 30))
+        for input in ["今天下午五点 -72小时 合成测评", "今天下午五点 0小时 合成测评", "今天下午五点 72小时内 合成测评",
+                      "今天下午五点 72小时30分钟 合成测评", "今天下午五点到六点 72小时 合成测评"] {
+            guard case .needsReview = parser.parse(input, relativeTo: reference) else { XCTFail(input); continue }
+        }
+        let subject = parser.interpret("明天17点 讨论72小时方案", relativeTo: reference)
+        XCTAssertEqual(subject.title, "10月23日(周五) 17:00-18:00 讨论72小时方案")
+    }
 }

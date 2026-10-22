@@ -172,11 +172,25 @@ struct MemoDateParser {
                                            explanation: "明确起止日期", timeZone: calendar.timeZone.identifier))
         }
         let durationNumber = "(?:[0-9]{1,4}(?:\\.[0-9]{1,2})?|[零〇一二两三四五六七八九十]{1,4})"
-        let durationMatches = matches("(?:开始\\s*(?:持续|为期)?|起\\s*(?:持续|为期)?|持续|为期)\\s*(\(durationNumber))\\s*(?:个\\s*)?(小时|分钟|天)(?!之内|以内|内|后)", text)
+        var durationMatches = matches("(?:开始\\s*(?:持续|为期)?|起\\s*(?:持续|为期)?|持续|为期)\\s*(\(durationNumber))\\s*(?:个\\s*)?(小时|分钟|天)(?!之内|以内|内|后)", text)
+        // An adjacent clock already supplies the start context: “今天五点 72小时”.
+        // Do not infer durations from unrelated numbers in the subject.
+        func followsClock(_ match: NSTextCheckingResult) -> Bool {
+            let prefix = (text as NSString).substring(to: match.range.location)
+            let clockEnding = "\(number)\\s*(?::[0-9]{1,2}|[点时]\\s*(?:半|一刻|三刻|\(number)\\s*分?)?)[\\s,，;；]*$"
+            return !matches(clockEnding, prefix).isEmpty
+        }
+        for candidate in matches("(?<![-−.0-9零〇一二两三四五六七八九十百千万])(\(durationNumber))\\s*(?:个\\s*)?(小时|分钟|天)(?!之内|以内|内|后)", text) {
+            if followsClock(candidate), durationMatches.allSatisfy({ NSIntersectionRange($0.range, candidate.range).length == 0 }) {
+                durationMatches.append(candidate)
+            }
+        }
+        durationMatches.sort { $0.range.location < $1.range.location }
         let durationLike = matches("[0-9零〇一二两三四五六七八九十百千万.−-]+\\s*(?:个\\s*)?(?:(?:小时|分钟)(?!后)|天(?!之内|以内|内|后))", text)
-        if durationMatches.count > 1 || (!durationMatches.isEmpty && durationLike.contains(where: { candidate in
-            !durationMatches.contains { NSIntersectionRange($0.range, candidate.range).length == candidate.range.length }
-        })) { return .needsReview("持续时间不明确，请只写一个有效时长") }
+        if durationMatches.count > 1 || durationLike.contains(where: { candidate in
+            guard !durationMatches.isEmpty || followsClock(candidate) else { return false }
+            return !durationMatches.contains { NSIntersectionRange($0.range, candidate.range).length == candidate.range.length }
+        }) { return .needsReview("持续时间不明确，请只写一个有效时长") }
         var duration: TimeInterval?
         if let match = durationMatches.first {
             let raw = capture(match, 1, text)

@@ -29,8 +29,8 @@ final class MemoCalendarModelTests: XCTestCase {
         let calendar = FakeMemoCalendar()
         let storage = MemoStorage(directory: directory)
         let model = MemoModel(storage: storage, calendarSync: calendar)
-        model.draftTitle = "下午5点开始 72小时 合成评测"
-        XCTAssertTrue(model.addDraft(relativeTo: date(22, 10)))
+        model.draftTitle = "今天下午五点 72小时 合成评测"
+        XCTAssertTrue(model.addDraft(relativeTo: date(22, 18)))
         await model.synchronizePending()
         let item = try XCTUnwrap(model.items.first)
         XCTAssertEqual(item.title, "10月22日(周四) 17:00-10月25日(周日) 17:00 合成评测")
