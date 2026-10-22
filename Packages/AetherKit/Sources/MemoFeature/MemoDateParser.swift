@@ -129,16 +129,29 @@ struct MemoDateParser {
             source.replace(word + "(?=\\s*" + number + "\\s*[日号])", with: prefix)
         }
         text = source.text
+        let limitPattern = "(?<![-−.0-9零〇一二两三四五六七八九十百千万])(?:在\\s*)?(?:(?:从(?:今天|今日)(?:起|开始)?|未来|今后|接下来)\\s*)?(\(number))\\s*(?:个\\s*)?(天|自然日|日|周|星期)\\s*(?:之内|以内|内)"
+        let limitMatches = matches(limitPattern, text)
+        let limitLikeMatches = matches("[0-9零〇一二两三四五六七八九十百千万]+\\s*(?:个\\s*)?(?:天|自然日|日|周|星期)\\s*(?:之内|以内|内)", text)
+        if limitLikeMatches.contains(where: { candidate in
+            !limitMatches.contains { NSIntersectionRange($0.range, candidate.range).length == candidate.range.length }
+        }) {
+            return .needsReview("限期天数无效，请使用正整数天数")
+        }
+        if !matches("(?:每|隔)\\s*\(number)\\s*(?:天|自然日|日|周|星期)", text).isEmpty {
+            return .needsReview("周期请手动设置时间")
+        }
         if matches("农历|阴历|每[天日周星期月年]|工作日|周末|隔周|月底|月初|下旬|中旬|上旬|大后天|大前天|下下|上上|时区|UTC|GMT|北京时间|美东|美西|[0-9]\\s*(?:分钟|小时|天|周|个月)后", text).count > 0 {
             return .needsReview("周期、农历、模糊日期或时区请手动设置时间")
         }
         let datePattern = "(?<![0-9A-Za-z./:-])(?:(?:([0-9]{4}|[零〇一二两三四五六七八九]{4})\\s*(?:年|[-/.])\\s*)?(\(number))\\s*(?:月|[-/.])\\s*(\(number))\\s*(?:[日号]|(?![0-9点时:]))|(\(number))\\s*[日号])"
-        let dateMatches = matches(datePattern, text)
-        let relativeMatches = matches("今天|今日|明天|明日|后天|昨天|昨日|前天", text)
+        func outsideLimit(_ match: NSTextCheckingResult) -> Bool {
+            limitMatches.allSatisfy { NSIntersectionRange($0.range, match.range).length == 0 }
+        }
+        let dateMatches = matches(datePattern, text).filter(outsideLimit)
+        let relativeMatches = matches("今天|今日|明天|明日|后天|昨天|昨日|前天", text).filter(outsideLimit)
         let weekMatches = matches("(本|这|下|上)?(?:周|星期|礼拜)([一二三四五六日天1-7])", text)
         // A parenthesized weekday attached to a date is a consistency check, not a second date.
-        if dateMatches.count > 1 || relativeMatches.count > 1 || weekMatches.count > 1 ||
-            (!dateMatches.isEmpty && !relativeMatches.isEmpty) {
+        if dateMatches.count + relativeMatches.count + limitMatches.count > 1 || weekMatches.count > 1 {
             return .needsReview("检测到多个日期，请拆成多条备忘录或手动设置")
         }
         var notes: [String] = []
@@ -184,6 +197,19 @@ struct MemoDateParser {
             day = found
             if inferYear { notes.append("未写年份，取最近的该日期") }
             if inferMonth { notes.append("未写年月，取最近的该日") }
+            timeText = replacing(match.range, in: timeText)
+        } else if let match = limitMatches.first {
+            guard let count = integer(capture(match, 1, text)), count > 0 else {
+                return .needsReview("限期天数无效，请使用正整数天数")
+            }
+            let unit = capture(match, 2, text)
+            let days = count * (["周", "星期"].contains(unit) ? 7 : 1)
+            guard days <= 3650, let deadline = calendar.date(byAdding: .day, value: days, to: day) else {
+                return .needsReview("限期超出支持范围，请手动设置日期")
+            }
+            day = deadline
+            hasDay = true
+            notes.append("从今天往后推\(days)个自然日，取该日为截止日")
             timeText = replacing(match.range, in: timeText)
         } else if let match = relativeMatches.first {
             hasDay = true
@@ -253,8 +279,11 @@ struct MemoDateParser {
                                         length: NSMaxRange(last.range) - first.range.location), in: subject)
         }
         let subjectEdges = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",，;；:：、"))
-        let cleanedSubject = source.originalSubject(masked: subject).trimmingCharacters(in: subjectEdges)
+        var cleanedSubject = source.originalSubject(masked: subject).trimmingCharacters(in: subjectEdges)
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        if !limitMatches.isEmpty, !cleanedSubject.contains("截止") {
+            cleanedSubject = "截止" + (cleanedSubject.isEmpty ? "" : " " + cleanedSubject)
+        }
         guard let first = times.first else {
             guard allowPast || day >= calendar.startOfDay(for: now) else { return .needsReview("日期已过去，请确认后手动设置") }
             content = ParsedContent(subject: cleanedSubject, daySuffix: daySuffix)

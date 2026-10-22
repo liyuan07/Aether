@@ -19,6 +19,42 @@ private final class FakeMemoCalendar: MemoCalendarSyncing {
 
 final class MemoCalendarModelTests: XCTestCase {
     @MainActor
+    func testWithinDaysSavesAbsoluteDeadlineAndSyncsAllDayOnlyOnce() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let local = Calendar.current
+        let reference = try XCTUnwrap(local.date(from: DateComponents(year: 2026, month: 10, day: 22, hour: 15)))
+        let deadline = try XCTUnwrap(local.date(from: DateComponents(year: 2026, month: 10, day: 25)))
+        let end = try XCTUnwrap(local.date(from: DateComponents(year: 2026, month: 10, day: 26)))
+        let calendar = FakeMemoCalendar()
+        let storage = MemoStorage(directory: directory)
+        let model = MemoModel(storage: storage, calendarSync: calendar)
+        model.draftTitle = "三天之内, 合成测评"
+        XCTAssertTrue(model.addDraft(relativeTo: reference))
+        await model.synchronizePending()
+        let item = try XCTUnwrap(model.items.first)
+        XCTAssertEqual(item.title, "10月25日(周日)截止 合成测评")
+        XCTAssertEqual(item.deadline, deadline)
+        XCTAssertEqual(item.calendarTiming?.end, end)
+        XCTAssertEqual(item.calendarTiming?.isAllDay, true)
+        XCTAssertEqual(calendar.received.count, 1)
+        XCTAssertEqual(calendar.received.first?.0.title, item.title)
+        XCTAssertEqual(calendar.received.first?.1.start, deadline)
+        XCTAssertEqual(calendar.received.first?.1.end, end)
+        XCTAssertEqual(calendar.received.first?.1.isAllDay, true)
+        await model.activate()
+        XCTAssertEqual(calendar.received.count, 1)
+        let reopened = MemoModel(storage: MemoStorage(directory: directory))
+        XCTAssertEqual(reopened.items.first, item)
+        // Previously saved unrecognized notes are upgraded relative to their creation, not reopen time.
+        let old = MemoItem(title: "三天之内, 合成旧测评", createdAt: reference)
+        try storage.save([old])
+        let upgraded = MemoModel(storage: MemoStorage(directory: directory))
+        XCTAssertEqual(upgraded.items.first?.title, "10月25日(周日)截止 合成旧测评")
+        XCTAssertEqual(upgraded.items.first?.deadline, deadline)
+    }
+
+    @MainActor
     func testExistingTitlesMigrateOnceWithBackupAndKeepStoredDatesAndIdentity() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

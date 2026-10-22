@@ -161,4 +161,30 @@ final class MemoDateParserTests: XCTestCase {
             return XCTFail("Nonexistent local clock time must require review")
         }
     }
+
+    func testWithinDaysUsesConfirmedForwardDayRuleAndPreservesSubject() throws {
+        let reference = date(2026, 10, 22, 15)
+        for input in ["三天之内, 合成测评", "三天内 合成测评", "3天以内，合成测评", "３天之内 合成测评",
+                      "未来三天内 合成测评", "在三天之内 合成测评", "从今天起三天之内 合成测评", "接下来三个自然日内 合成测评",
+                      "三日之内 合成测评", "合成测评，三天内", "三天内截止 合成测评"] {
+            let result = parser.interpret(input, relativeTo: reference)
+            let schedule = try XCTUnwrap(result.resolution.schedule, input)
+            XCTAssertEqual(schedule.start, date(2026, 10, 25), input)
+            XCTAssertEqual(schedule.end, date(2026, 10, 26), input)
+            XCTAssertTrue(schedule.isAllDay, input)
+            XCTAssertEqual(result.title, "10月25日(周日)截止 合成测评", input)
+            XCTAssertEqual(parser.interpret(result.title, relativeTo: reference).title, result.title)
+        }
+        XCTAssertEqual(parser.interpret("一天内 合成事项", relativeTo: reference).resolution.schedule?.start, date(2026, 10, 23))
+        XCTAssertEqual(parser.interpret("两周内 合成事项", relativeTo: reference).resolution.schedule?.start, date(2026, 11, 5))
+        XCTAssertEqual(parser.interpret("三天内 合成事项", relativeTo: date(2026, 12, 30, 15)).title,
+                       "2027年1月2日(周六)截止 合成事项")
+        for input in ["零天内 合成事项", "0天内 合成事项", "-3天内 合成事项", "1.5天内 合成事项", "10000天内 合成事项",
+                      "三天内或五天内 合成事项", "明天三天内 合成事项", "10月25日三天内 合成事项", "三个工作日内 合成事项",
+                      "每三天内 合成事项", "一百天内 合成事项", "三天内或-2天内 合成事项"] {
+            guard case .needsReview = parser.parse(input, relativeTo: reference) else {
+                XCTFail("Expected ambiguous or unsupported deadline to require review: \(input)"); continue
+            }
+        }
+    }
 }
