@@ -19,6 +19,34 @@ private final class FakeMemoCalendar: MemoCalendarSyncing {
 
 final class MemoCalendarModelTests: XCTestCase {
     @MainActor
+    func testDurationPersistsAndSynchronizesExactMultiDayEnd() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let local = Calendar.current
+        func date(_ day: Int, _ hour: Int) -> Date {
+            local.date(from: DateComponents(year: 2026, month: 10, day: day, hour: hour))!
+        }
+        let calendar = FakeMemoCalendar()
+        let storage = MemoStorage(directory: directory)
+        let model = MemoModel(storage: storage, calendarSync: calendar)
+        model.draftTitle = "下午5点开始 72小时 合成评测"
+        XCTAssertTrue(model.addDraft(relativeTo: date(22, 10)))
+        await model.synchronizePending()
+        let item = try XCTUnwrap(model.items.first)
+        XCTAssertEqual(item.title, "10月22日(周四) 17:00-10月25日(周日) 17:00 合成评测")
+        XCTAssertEqual(item.deadline, date(22, 17))
+        XCTAssertEqual(item.calendarTiming?.end, date(25, 17))
+        XCTAssertEqual(item.calendarTiming?.isAllDay, false)
+        let received = try XCTUnwrap(calendar.received.first)
+        XCTAssertEqual(received.1.end, date(25, 17))
+        XCTAssertEqual(received.1.end.timeIntervalSince(received.1.start), 72 * 3600)
+        await model.activate()
+        XCTAssertEqual(calendar.received.count, 1)
+        let reopened = MemoModel(storage: MemoStorage(directory: directory))
+        XCTAssertEqual(reopened.items.first, item)
+    }
+
+    @MainActor
     func testWithinDaysSavesAbsoluteDeadlineAndSyncsAllDayOnlyOnce() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

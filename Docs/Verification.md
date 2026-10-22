@@ -335,3 +335,8 @@ Rust 缓存按可见视图 UUID 管理使用方；最后一个视图隐藏/销�
 
 - `MemoDateParserTests.testWithinDaysUsesConfirmedForwardDayRuleAndPreservesSubject` 固定以 10 月 22 日为参照，验证“三天之内/3天以内/未来三天内/从今天起/自然日/两周内”、中文和全角数字、跨年、正文位置与重复截止词；统一取今天向后 N 天而非含今天共 N 天。零/负/小数/过大天数、多日期、工作日和周期拒绝自动排期。
 - `MemoCalendarModelTests.testWithinDaysSavesAbsoluteDeadlineAndSyncsAllDayOnlyOnce` 使用隔离存储与注入日历，核对规范标题、全天属性、排他结束日期、重启不延后及不重复同步；已保存但未识别的旧条目按创建时刻升级。
+
+### 2026-10-22 开始时刻与持续时长
+
+- `MemoDateParserTests` 验证“下午5点开始72小时”、中文/全角数字、分钟/小数小时/天、跨年和超过 24 小时但仅跨一个自然日的显示、完整起止标题重复解析、下一次钟点、明确今天的进行中时段，以及无开始钟点/零/负/重复时长/限期冲突保护。72 小时按实际秒数计算，另用洛杉矶夏令时切换验证结束本地时刻变化。
+- `MemoCalendarModelTests.testDurationPersistsAndSynchronizesExactMultiDayEnd` 使用隔离存储与注入日历核对持续 72 小时的实际起止、非全天、完整标题、重启不变及重复激活不重复同步。

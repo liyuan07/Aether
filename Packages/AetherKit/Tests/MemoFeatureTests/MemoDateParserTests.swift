@@ -187,4 +187,51 @@ final class MemoDateParserTests: XCTestCase {
             }
         }
     }
+
+    func testStartAndDurationProduceExactMultiDayRangeAndStableTitle() throws {
+        let reference = date(2026, 10, 22, 10)
+        for input in ["下午5点开始 72小时 合成评测", "下午五点开始七十二小时 合成评测",
+                      "下午17.00开始持续７２个小时 合成评测", "合成评测 下午5点起为期3天"] {
+            let result = parser.interpret(input, relativeTo: reference)
+            let schedule = try XCTUnwrap(result.resolution.schedule, input)
+            XCTAssertEqual(schedule.start, date(2026, 10, 22, 17))
+            XCTAssertEqual(schedule.end, date(2026, 10, 25, 17))
+            XCTAssertFalse(schedule.isAllDay)
+            XCTAssertEqual(result.title, "10月22日(周四) 17:00-10月25日(周日) 17:00 合成评测")
+            XCTAssertEqual(parser.interpret(result.title, relativeTo: reference).title, result.title)
+            XCTAssertEqual(parser.parse(result.title, relativeTo: reference).schedule?.end, schedule.end)
+            XCTAssertEqual(parser.parse(result.title, relativeTo: date(2026, 10, 23, 10)).schedule?.end, schedule.end)
+            XCTAssertEqual(parser.standardizedTitle(result.title, schedule: schedule, relativeTo: reference), result.title)
+        }
+        XCTAssertEqual(parser.parse("下午5点开始72小时 合成评测", relativeTo: date(2026, 10, 22, 18)).schedule?.end,
+                       date(2026, 10, 26, 17))
+        XCTAssertEqual(parser.parse("今天下午5点开始72小时 合成评测", relativeTo: date(2026, 10, 22, 18)).schedule?.end,
+                       date(2026, 10, 25, 17))
+        XCTAssertEqual(parser.parse("下午5点持续1.5小时 合成评测", relativeTo: reference).schedule?.end, date(2026, 10, 22, 18, 30))
+        XCTAssertEqual(parser.parse("下午5点持续30分钟 合成评测", relativeTo: reference).schedule?.end, date(2026, 10, 22, 17, 30))
+        let nextDay = parser.interpret("下午5点开始25小时 合成评测", relativeTo: reference)
+        XCTAssertEqual(nextDay.title, "10月22日(周四) 17:00-10月23日(周五) 18:00 合成评测")
+        XCTAssertEqual(parser.parse(nextDay.title, relativeTo: reference).schedule?.end, date(2026, 10, 23, 18))
+        let acrossYear = parser.interpret("下午5点开始72小时 合成评测", relativeTo: date(2026, 12, 30, 10))
+        XCTAssertEqual(acrossYear.title, "12月30日(周三) 17:00-2027年1月2日(周六) 17:00 合成评测")
+        XCTAssertEqual(parser.parse(acrossYear.title, relativeTo: date(2026, 12, 30, 10)).schedule?.end, date(2027, 1, 2, 17))
+        for input in ["下午5点开始0小时 合成评测", "下午5点开始-72小时 合成评测", "开始72小时 合成评测",
+                      "下午5点到6点持续72小时 合成评测", "下午5点持续72小时为期3天 合成评测",
+                      "三天内下午5点开始72小时 合成评测", "下午5点开始0.5分钟 合成评测", "下午5点开始72小时内 合成评测",
+                      "今天下午5点开始30分钟 合成评测"] {
+            let anchor = input.hasPrefix("今天") ? date(2026, 10, 22, 18) : reference
+            guard case .needsReview = parser.parse(input, relativeTo: anchor) else { XCTFail(input); continue }
+        }
+    }
+
+    func testDurationHoursAreElapsedHoursAcrossDST() throws {
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let reference = local.date(from: DateComponents(year: 2027, month: 3, day: 12, hour: 10))!
+        let result = MemoDateParser(calendar: local).interpret("下午5点开始72小时 合成评测", relativeTo: reference)
+        let schedule = try XCTUnwrap(result.resolution.schedule)
+        XCTAssertEqual(schedule.end.timeIntervalSince(schedule.start), 72 * 3600)
+        XCTAssertEqual(local.component(.day, from: schedule.end), 15)
+        XCTAssertEqual(local.component(.hour, from: schedule.end), 18)
+    }
 }

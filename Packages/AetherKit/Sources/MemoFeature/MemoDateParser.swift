@@ -17,7 +17,9 @@ struct MemoSchedule: Codable, Equatable {
         guard !isAllDay else { return startText }
         var displayCalendar = Calendar(identifier: .gregorian)
         displayCalendar.timeZone = formatter.timeZone
-        formatter.dateFormat = displayCalendar.isDate(start, inSameDayAs: end) ? "HH:mm" : "M月d日(EEE) HH:mm"
+        formatter.dateFormat = displayCalendar.isDate(start, inSameDayAs: end) ? "HH:mm" :
+            (displayCalendar.component(.year, from: start) == displayCalendar.component(.year, from: end)
+             ? "M月d日(EEE) HH:mm" : "yyyy年M月d日(EEE) HH:mm")
         return startText + "–" + formatter.string(from: end)
     }
 }
@@ -95,7 +97,15 @@ struct MemoDateParser {
             title += " "
             formatter.dateFormat = "HH:mm"
             title += formatter.string(from: schedule.start) + "-"
-            if !calendar.isDate(schedule.start, inSameDayAs: schedule.end) { title += "次日" }
+            if !calendar.isDate(schedule.start, inSameDayAs: schedule.end) {
+                let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: schedule.start),
+                                                   to: calendar.startOfDay(for: schedule.end)).day
+                if days == 1, schedule.end.timeIntervalSince(schedule.start) <= 24 * 3600 { title += "次日" }
+                else {
+                    formatter.dateFormat = calendar.component(.year, from: schedule.start) == calendar.component(.year, from: schedule.end)
+                        ? "M月d日(EEE) HH:mm" : "yyyy年M月d日(EEE) HH:mm"
+                }
+            }
             title += formatter.string(from: schedule.end)
         }
         if !content.subject.isEmpty {
@@ -129,8 +139,61 @@ struct MemoDateParser {
             source.replace(word + "(?=\\s*" + number + "\\s*[日号])", with: prefix)
         }
         text = source.text
+        // Read our explicit multi-day representation through the same endpoint validation.
+        let endpoint = "((?:[0-9]{4}年)?[0-9]{1,2}月[0-9]{1,2}[日号]\\(周[一二三四五六日]\\)\\s+[0-9]{2}:[0-9]{2})"
+        if let range = matches("^\\s*\(endpoint)\\s*[-–—至到]\\s*\(endpoint)(?:\\s+(.*))?$", text).first {
+            var ignored: ParsedContent?
+            var startToken = capture(range, 1, text)
+            let endToken = capture(range, 2, text)
+            if matches("^[0-9]{4}年", startToken).isEmpty {
+                var year = calendar.component(.year, from: now)
+                if let explicitEnd = matches("^([0-9]{4})年([0-9]{1,2})月", endToken).first,
+                   let startMonth = matches("^([0-9]{1,2})月", startToken).first,
+                   let endYear = Int(capture(explicitEnd, 1, endToken)),
+                   let endMonth = Int(capture(explicitEnd, 2, endToken)),
+                   let firstMonth = Int(capture(startMonth, 1, startToken)) {
+                    year = endYear - (firstMonth > endMonth ? 1 : 0)
+                }
+                startToken = "\(year)年" + startToken
+            }
+            let first = parse(startToken, relativeTo: now, content: &ignored, allowPast: true)
+            guard let start = first.schedule, !start.isAllDay else { return .needsReview("开始日期或时间无效，请手动确认") }
+            let last = parse(endToken, relativeTo: start.start, content: &ignored, allowPast: true)
+            guard let end = last.schedule, !end.isAllDay, end.start > start.start,
+                  end.start.timeIntervalSince(start.start) <= 365 * 86400, allowPast || end.start > now else {
+                return .needsReview("结束日期或时间无效，或持续时间超过一年")
+            }
+            let temporal = NSRange(location: range.range(at: 1).location,
+                                   length: NSMaxRange(range.range(at: 2)) - range.range(at: 1).location)
+            content = ParsedContent(subject: source.originalSubject(masked: replacing(temporal, in: text))
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+                                    daySuffix: capture(range, 1, text).contains("号") ? "号" : "日")
+            return .scheduled(MemoSchedule(start: start.start, end: end.start, isAllDay: false,
+                                           explanation: "明确起止日期", timeZone: calendar.timeZone.identifier))
+        }
+        let durationNumber = "(?:[0-9]{1,4}(?:\\.[0-9]{1,2})?|[零〇一二两三四五六七八九十]{1,4})"
+        let durationMatches = matches("(?:开始\\s*(?:持续|为期)?|起\\s*(?:持续|为期)?|持续|为期)\\s*(\(durationNumber))\\s*(?:个\\s*)?(小时|分钟|天)(?!之内|以内|内|后)", text)
+        let durationLike = matches("[0-9零〇一二两三四五六七八九十百千万.−-]+\\s*(?:个\\s*)?(?:(?:小时|分钟)(?!后)|天(?!之内|以内|内|后))", text)
+        if durationMatches.count > 1 || (!durationMatches.isEmpty && durationLike.contains(where: { candidate in
+            !durationMatches.contains { NSIntersectionRange($0.range, candidate.range).length == candidate.range.length }
+        })) { return .needsReview("持续时间不明确，请只写一个有效时长") }
+        var duration: TimeInterval?
+        if let match = durationMatches.first {
+            let raw = capture(match, 1, text)
+            let count = Double(raw) ?? integer(raw).map(Double.init)
+            let unit = capture(match, 2, text)
+            let factor: Double = unit == "小时" ? 3600 : (unit == "分钟" ? 60 : 86400)
+            guard let count, count > 0, count * factor <= 365 * 86400,
+                  (count * factor).truncatingRemainder(dividingBy: 60) == 0 else {
+                return .needsReview("持续时间需为正数、精确到分钟且不超过一年")
+            }
+            duration = count * factor
+        } else if !durationLike.isEmpty, !matches("开始|持续|为期", text).isEmpty {
+            return .needsReview("持续时间无效，请明确开始时刻与正数时长")
+        }
         let limitPattern = "(?<![-−.0-9零〇一二两三四五六七八九十百千万])(?:在\\s*)?(?:(?:从(?:今天|今日)(?:起|开始)?|未来|今后|接下来)\\s*)?(\(number))\\s*(?:个\\s*)?(天|自然日|日|周|星期)\\s*(?:之内|以内|内)"
         let limitMatches = matches(limitPattern, text)
+        if duration != nil, !limitMatches.isEmpty { return .needsReview("限期与持续时间同时出现，请明确起止时间") }
         let limitLikeMatches = matches("[0-9零〇一二两三四五六七八九十百千万]+\\s*(?:个\\s*)?(?:天|自然日|日|周|星期)\\s*(?:之内|以内|内)", text)
         if limitLikeMatches.contains(where: { candidate in
             !limitMatches.contains { NSIntersectionRange($0.range, candidate.range).length == candidate.range.length }
@@ -145,7 +208,7 @@ struct MemoDateParser {
         }
         let datePattern = "(?<![0-9A-Za-z./:-])(?:(?:([0-9]{4}|[零〇一二两三四五六七八九]{4})\\s*(?:年|[-/.])\\s*)?(\(number))\\s*(?:月|[-/.])\\s*(\(number))\\s*(?:[日号]|(?![0-9点时:]))|(\(number))\\s*[日号])"
         func outsideLimit(_ match: NSTextCheckingResult) -> Bool {
-            limitMatches.allSatisfy { NSIntersectionRange($0.range, match.range).length == 0 }
+            (limitMatches + durationMatches).allSatisfy { NSIntersectionRange($0.range, match.range).length == 0 }
         }
         let dateMatches = matches(datePattern, text).filter(outsideLimit)
         let relativeMatches = matches("今天|今日|明天|明日|后天|昨天|昨日|前天", text).filter(outsideLimit)
@@ -251,11 +314,13 @@ struct MemoDateParser {
             return .needsReview("时间表达可能有歧义，请手动设置")
         }
         let timePattern = "(?<![0-9A-Za-z:/.])(?:((?:\(period)))\\s*)?(\(number))\\s*(?::\\s*([0-9]{1,2})(?![0-9])|[点时]\\s*(半|一刻|三刻|\(number)\\s*分?)?)(?![0-9])"
+        for match in durationMatches { timeText = replacing(match.range, in: timeText) }
         // Expand an abbreviated first endpoint, e.g. 14-16点 / 下午2至4点.
         source.text = timeText // Date/weekday masking preserves UTF-16 offsets.
         source.replace("(?<![0-9])([0-9]{1,2})\\s*([-~～—–至到])\\s*(?=[0-9]{1,2}\\s*[点时])", with: "$1点$2")
         timeText = source.text
         let times = matches(timePattern, timeText)
+        if duration != nil, times.count != 1 { return .needsReview("请写一个明确的开始时刻，持续时长不能与结束时刻混用") }
         guard times.count <= 2 else { return .needsReview("检测到多个时间，请拆成多条备忘录") }
         if times.count == 2 {
             let between = (timeText as NSString).substring(with: NSRange(location: NSMaxRange(times[0].range), length: times[1].range.location - NSMaxRange(times[0].range)))
@@ -343,8 +408,11 @@ struct MemoDateParser {
             }
             guard last > start, last.timeIntervalSince(start) <= 24 * 3600 else { return .needsReview("时间段为空或超过一天，请手动设置") }
             end = last
+        } else if let duration {
+            end = start.addingTimeInterval(duration)
+            notes.append("按实际经过时长计算结束时刻")
         } else { notes.append("未写结束时间，默认一小时") }
-        guard allowPast || start >= now else { return .needsReview("时间已过去，请确认后手动设置") }
+        guard allowPast || start >= now || (duration != nil && end > now) else { return .needsReview("时间已过去，请确认后手动设置") }
         content = ParsedContent(subject: cleanedSubject, daySuffix: daySuffix)
         return .scheduled(MemoSchedule(start: start, end: end, isAllDay: false, explanation: notes.joined(separator: "；"), timeZone: calendar.timeZone.identifier))
     }
