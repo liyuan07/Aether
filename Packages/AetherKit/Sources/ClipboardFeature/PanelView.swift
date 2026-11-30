@@ -173,10 +173,7 @@ struct ClipboardPanelView: View {
                 .popover(isPresented: $quickClipboardPresented, arrowEdge: .top) {
                     QuickClipboardPopoverView(
                         model: quickClipboardModel,
-                        onCollapse: {
-                            quickClipboardPresented = false
-                            ClipboardPanelKeyboardRouter.shared.area = .history
-                        }
+                        onDismiss: { quickClipboardPresented = false }
                     )
                     .frame(width: 320, height: 480)
                 }

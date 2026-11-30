@@ -23,7 +23,6 @@ public struct ProfileWorkspaceView: View {
                 Label("求职资料", systemImage: "person.text.rectangle").font(.title2.bold())
                 Spacer()
                 if compact {
-                    Button("收起", systemImage: "sidebar.right") { ProfileModule.shared.collapse() }
                     Button("设置") { AppRouter.shared.send(.settings(.profile)) }
                 } else {
                     Button("悬浮窗", systemImage: "rectangle.on.rectangle") { AppRouter.shared.send(.profile) }

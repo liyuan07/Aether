@@ -45,7 +45,7 @@ private enum QuickClipboardUndo {
 
 struct QuickClipboardPopoverView: View {
     @ObservedObject var model: QuickClipboardModel
-    let onCollapse: () -> Void
+    let onDismiss: () -> Void
 
     @State private var searchText = ""
     @State private var searchSections: [QuickClipboardSearchSection] = []
@@ -117,7 +117,7 @@ struct QuickClipboardPopoverView: View {
             if !trimmedQuery.isEmpty { scheduleSearch(immediate: true) }
             reconcileFocusedEntry()
         }
-        .onExitCommand { _ = cancelTopState() }
+        .onExitCommand(perform: handleEscape)
     }
 
     private var header: some View {
@@ -127,12 +127,6 @@ struct QuickClipboardPopoverView: View {
             Text("常用")
                 .font(.system(size: 13, weight: .semibold))
             Spacer(minLength: 0)
-            Button(action: onCollapse) {
-                Image(systemName: "chevron.right")
-            }
-            .buttonStyle(.plain)
-            .help("关闭常用内容")
-            .accessibilityLabel("关闭常用内容")
         }
         .padding(.horizontal, 12)
         .frame(height: 46)
@@ -609,7 +603,8 @@ struct QuickClipboardPopoverView: View {
         case 36, 76:
             return copyFocusedEntry()
         case 53:
-            return cancelTopState()
+            handleEscape()
+            return true
         default:
             return false
         }
@@ -862,7 +857,10 @@ struct QuickClipboardPopoverView: View {
         focusedEntryID = visibleEntries.first?.entry.id
     }
 
-    @discardableResult
+    private func handleEscape() {
+        if !cancelTopState() { onDismiss() }
+    }
+
     private func cancelTopState() -> Bool {
         if entryEditor != nil {
             cancelEntryEditor()
