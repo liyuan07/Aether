@@ -12,21 +12,9 @@ struct ProfileSettingsView: View {
     var body: some View {
         SettingsContent("求职资料", subtitle: "配置 AI 模型与本机求职资料库。") {
             VStack(spacing: 0) {
-                HStack(spacing: 3) {
-                    ForEach(Section.allCases) { item in
-                        Button { section = item } label: {
-                            Label(item.rawValue, systemImage: item.icon)
-                                .font(.system(size: 12, weight: section == item ? .semibold : .regular))
-                                .frame(maxWidth: .infinity).padding(.vertical, 5)
-                                .background(section == item ? AetherTheme.cardBackground : .clear,
-                                            in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius))
-                                .foregroundStyle(section == item ? Color.primary : Color.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(3).background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: AetherTheme.cardRadius))
-                .padding(.horizontal, SettingsLayout.pageInset).padding(.vertical, 8)
+                AetherSegmentedBar(Section.allCases, selection: $section, title: \.rawValue, icon: \.icon)
+                    .padding(.horizontal, SettingsLayout.pageInset)
+                    .padding(.vertical, 8)
                 Divider()
                 switch section {
                 case .ai:

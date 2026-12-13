@@ -73,9 +73,11 @@ import MemoFeature
             let window = NSWindow(contentViewController: controller)
             window.delegate = self
             window.title = "Aether 设置"
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
             window.setContentSize(SettingsLayout.defaultSize)
             window.contentMinSize = SettingsLayout.minimumSize
-            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             window.isReleasedWhenClosed = false
             window.center()
             if !AppEnvironment.isResourceProfiling {
@@ -131,27 +133,30 @@ private struct AetherSettingsView: View {
     }
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 7) {
+            HStack(spacing: 6) {
                 Image(systemName: "square.3.layers.3d")
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(.tint)
-                Text("Aether").font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.tint)
+                Text("Aether").font(.system(size: 13.5, weight: .semibold))
                 Spacer(minLength: 0)
                 Text("v" + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"))
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 9.5, weight: .medium)).monospacedDigit()
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 5).padding(.vertical, 1.5)
                     .background(AetherTheme.subtleFill, in: Capsule())
-            }.padding(.horizontal, 12).padding(.vertical, 11)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 32)
+            .padding(.bottom, 10)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     navigationRow(.general, title: "启动与权限")
-                    Text("功能设置").font(.system(size: 10.5, weight: .semibold))
+                    Text("功能设置").font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.tertiary).padding(.leading, 8).padding(.top, 10).padding(.bottom, 2)
                     ForEach([SharedSupport.SettingsPage.clipboard, .shortcuts, .timer, .prompt, .profile]) { page in
                         navigationRow(page, title: page.title)
                     }
-                    Text("硬件").font(.system(size: 10.5, weight: .semibold))
+                    Text("硬件").font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.tertiary).padding(.leading, 8).padding(.top, 10).padding(.bottom, 2)
                     navigationRow(.ports, title: "端口与设备")
                 }.padding(.horizontal, 8).padding(.vertical, 8)

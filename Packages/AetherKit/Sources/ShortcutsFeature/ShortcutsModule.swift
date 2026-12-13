@@ -64,12 +64,17 @@ private struct ShortcutControlsView: View {
 }
 
 private struct ShortcutActionsView: View {
-    @Environment(\.panelBackAction) private var back
+    private enum Mode: String, CaseIterable, Identifiable {
+        case favorites = "收藏动作", applications = "应用启动"
+        var id: String { rawValue }
+    }
+
     @ObservedObject var model: AppModel
     @ObservedObject var navigation: SettingsNavigationModel
     @State private var query = ""
-    @State private var showApplications = false
+    @State private var mode: Mode = .favorites
     @State private var applicationShortcuts: [CatalogShortcut] = []
+
     private var listed: [ShortcutRule] {
         model.rules.filter { rule in
             query.isEmpty ? model.shortcutGuideFavoriteIDs.contains("custom|" + rule.id.uuidString)
@@ -86,80 +91,114 @@ private struct ShortcutActionsView: View {
             query.isEmpty ? model.shortcutGuideFavoriteIDs.contains(prefix + $0.id) : matches($0.name)
         }
     }
+
     var body: some View {
         VStack(spacing: 0) {
-            PanelToolbar("快捷操作", back: back) {
-                Button { open(showApplications ? .applications : .shortcuts) } label: { Image(systemName: "gearshape") }
-                    .help("快捷操作设置").accessibilityLabel("快捷操作设置")
+            VStack(spacing: 6) {
+                HStack(spacing: 5) {
+                    AetherSearchField(mode == .applications ? "搜索已安装的应用…" : "搜索快捷动作…", text: $query)
+                    AetherIconButton("gearshape", help: "快捷操作设置") {
+                        open(mode == .applications ? .applications : .shortcuts)
+                    }
+                }
+                AetherSegmentedBar(Mode.allCases, selection: $mode, title: \.rawValue)
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
             Divider()
-            VStack(alignment: .leading, spacing: 10) {
-            TextField(showApplications ? "搜索已安装的应用" : "搜索快捷动作", text: $query).textFieldStyle(.roundedBorder)
-            HStack {
-                Label(showApplications ? "应用启动器" : "收藏快捷动作", systemImage: showApplications ? "app.badge" : "star")
-                Spacer()
-                Button("管理") { open(showApplications ? .applications : .shortcuts) }
-            }
+
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if showApplications {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if mode == .applications {
                         ForEach(model.registeredApplications.filter { query.isEmpty || matches($0.displayName) }) { app in
-                            Button {
+                            ShortcutQuickRow(title: app.displayName, keycap: "⌥" + app.initial) {
                                 AppRouter.shared.send(.dismissPanels)
                                 ShortcutsModule.shared.runtime.execute(.application(target: ApplicationTarget(displayName: app.displayName, bundleIdentifier: app.bundleIdentifier, applicationPath: app.applicationPath), mode: .activateExisting))
-                            } label: { actionRow(app.displayName, detail: app.initial) }
-                                .buttonStyle(.plain)
+                            }
                         }
                     } else {
                         ForEach(listed) { rule in
-                            Button {
+                            ShortcutQuickRow(title: rule.name, keycap: rule.source.displayString, disabled: !model.executableRuleIDs.contains(rule.id)) {
                                 if case let .remap(shortcut) = rule.action { ShortcutsModule.shared.sendToCapturedApplication(shortcut) }
                                 else { AppRouter.shared.send(.dismissPanels); ShortcutsModule.shared.runtime.execute(rule.action) }
-                            } label: { actionRow(rule.name, detail: rule.source.displayString) }
-                                .buttonStyle(.plain).disabled(!model.executableRuleIDs.contains(rule.id))
+                            }
                         }
                         ForEach(catalog) { item in
-                            Button { ShortcutsModule.shared.sendToCapturedApplication(item.shortcut) }
-                            label: { actionRow(item.name, detail: item.shortcut.displayString) }
-                                .buttonStyle(.plain).disabled(!model.permissionGranted)
+                            ShortcutQuickRow(title: item.name, keycap: item.shortcut.displayString, disabled: !model.permissionGranted) {
+                                ShortcutsModule.shared.sendToCapturedApplication(item.shortcut)
+                            }
                         }
                         if listed.isEmpty && catalog.isEmpty {
-                            Text(query.isEmpty ? "在快捷键提示面板中收藏常用动作，便可在这里一键执行。" : "没有匹配的快捷动作")
-                                .foregroundStyle(.secondary).padding(.vertical, 20)
+                            ContentUnavailableView(
+                                query.isEmpty ? "暂无收藏动作" : "没有匹配项",
+                                systemImage: "command",
+                                description: Text(query.isEmpty ? "长按双 ⌘ 呼出提示面板即可收藏常用动作" : "试试其他关键词")
+                            )
+                            .padding(.vertical, 24)
                         }
                     }
                 }
+                .padding(.horizontal, 8).padding(.vertical, 6)
             }
-            if let error = model.lastError { Text(error).font(.caption).foregroundStyle(.orange) }
+
+            if let error = model.lastError {
+                Text(error).font(.system(size: 11)).foregroundStyle(.orange).padding(.horizontal, 10).padding(.bottom, 4)
+            }
             Divider()
-            Button {
-                AppRouter.shared.send(.dismissPanels)
-                ShortcutsModule.shared.runtime.restoreLastWindowLayout()
-            } label: { Label("恢复上次跨屏布局", systemImage: "arrow.uturn.backward") }
+            HStack(spacing: 6) {
+                Button {
+                    AppRouter.shared.send(.dismissPanels)
+                    ShortcutsModule.shared.runtime.restoreLastWindowLayout()
+                } label: {
+                    Label("恢复布局", systemImage: "arrow.uturn.backward").font(.system(size: 11.5))
+                }
+                .buttonStyle(.borderless)
                 .disabled(!model.canRestoreWindowLayout)
-            Button { query = ""; showApplications.toggle() } label: {
-                Label(showApplications ? "返回收藏动作" : "打开应用启动器", systemImage: showApplications ? "star" : "app.badge")
+                Spacer()
+                Button { open(.general) } label: {
+                    Label("按键与实体按钮", systemImage: "keyboard").font(.system(size: 11.5))
+                }
+                .buttonStyle(.borderless)
             }
-            Button { open(.general) } label: { Label("实体按钮与按键设置", systemImage: "keyboard") }
-            }.padding(12)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
         }
+        .onChange(of: mode) { _, _ in query = "" }
         .onAppear {
             guard model.permissionGranted, let app = ShortcutsModule.shared.externalApplication else { return }
             ApplicationShortcutCatalogProvider.shared.load(for: app) { applicationShortcuts = $0.shortcuts }
         }
     }
+
     private func matches(_ value: String) -> Bool { value.localizedCaseInsensitiveContains(query) }
-    private func actionRow(_ title: String, detail: String) -> some View {
-        HStack {
-            Text(title).lineLimit(1)
-            Spacer()
-            Text(detail).font(.caption).foregroundStyle(.secondary)
-        }.padding(.vertical, 10).frame(maxWidth: .infinity)
-            .overlay(alignment: .bottom) { Color.primary.opacity(0.1).frame(height: 0.5) }
-    }
     private func open(_ section: SettingsSection) {
         navigation.section = section
         AppRouter.shared.send(.settings(.shortcuts))
+    }
+}
+
+private struct ShortcutQuickRow: View {
+    let title: String
+    let keycap: String
+    var disabled: Bool = false
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title).font(.system(size: 12)).lineLimit(1)
+                Spacer(minLength: 4)
+                AetherKeycap(keycap)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5.5)
+            .background(hovered && !disabled ? AetherTheme.hoverFill : Color.clear, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.45 : 1)
+        .onHover { hovered = $0 }
     }
 }
 

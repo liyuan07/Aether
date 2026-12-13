@@ -36,23 +36,9 @@ struct SettingsView: View {
     var body: some View {
         SettingsContent("快捷操作", subtitle: "配置快捷键、应用唤醒与桌面按键。") {
             VStack(spacing: 0) {
-                HStack(spacing: 3) {
-                    ForEach(SettingsSection.allCases) { value in
-                        Button { navigation.section = value } label: {
-                            Label(value.title, systemImage: value.icon)
-                                .font(.system(size: 12, weight: navigation.section == value ? .semibold : .regular))
-                                .frame(maxWidth: .infinity).padding(.vertical, 5)
-                                .background(navigation.section == value ? AetherTheme.cardBackground : .clear,
-                                            in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius))
-                                .foregroundStyle(navigation.section == value ? Color.primary : Color.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("shortcuts.settings.tab." + value.rawValue)
-                        .accessibilityAddTraits(navigation.section == value ? [.isSelected] : [])
-                    }
-                }
-                .padding(3).background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: AetherTheme.cardRadius))
-                .padding(.horizontal, SettingsLayout.pageInset).padding(.vertical, 8)
+                AetherSegmentedBar(SettingsSection.allCases, selection: $navigation.section, title: \.title, icon: \.icon)
+                    .padding(.horizontal, SettingsLayout.pageInset)
+                    .padding(.vertical, 8)
                 switch navigation.section {
                 case .general: AppGeneralSettingsView(model: model)
                 case .applications: ApplicationShortcutSettingsView(model: model)

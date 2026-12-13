@@ -67,16 +67,15 @@ struct PortDetailView: View {
 
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
-            .scaledFont(.caption, weight: .semibold)
+            .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(.secondary)
             .textCase(.uppercase)
     }
 
     private func sectionCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) { content() }
-            .padding(.vertical, 4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .bottom) { Color.primary.opacity(0.08).frame(height: 0.5) }
+        AetherCard(padding: 10) {
+            VStack(alignment: .leading, spacing: 6) { content() }
+        }
     }
 
 

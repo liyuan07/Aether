@@ -6,7 +6,6 @@ import SharedSupport
 /// Compact local todo page with optional deadlines.
 struct MemoWorkspaceView: View {
     @ObservedObject var model: MemoModel
-    @Environment(\.panelBackAction) private var back
     @State private var draggingID: UUID?
     @State private var dropTargetID: UUID?
     @State private var showingDeadlinePicker = false
@@ -14,24 +13,16 @@ struct MemoWorkspaceView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelToolbar("备忘录", back: back) {
-                Menu {
-                    ForEach(MemoSortMode.allCases, id: \.self) { mode in
-                        Button { model.setSortMode(mode) } label: {
-                            if model.sortMode == mode { Label(mode.title, systemImage: "checkmark") }
-                            else { Text(mode.title) }
-                        }
-                    }
-                } label: { Image(systemName: "arrow.up.arrow.down") }
-                .menuStyle(.borderlessButton).fixedSize()
-                .help(model.sortMode.title).accessibilityLabel("排序")
+            VStack(alignment: .leading, spacing: 6) {
+                composer
+                draftPreview
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
             Divider()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    composer
-                    draftPreview
+                VStack(alignment: .leading, spacing: 4) {
                     if let message = model.calendarMessage {
                         HStack(spacing: 6) {
                             Image(systemName: "calendar.badge.exclamationmark")
@@ -43,23 +34,26 @@ struct MemoWorkspaceView: View {
                                     else { await model.synchronizePending() }
                                 }
                             }.buttonStyle(.borderless)
-                        }.font(.caption).foregroundStyle(.secondary)
+                        }
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 8).padding(.vertical, 5)
+                        .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius))
                     }
                     if let message = model.storageMessage {
                         Label(message, systemImage: "internaldrive.badge.exclamationmark")
-                            .font(.caption).foregroundStyle(.orange)
+                            .font(.system(size: 11)).foregroundStyle(.orange)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if model.sortedItems.isEmpty {
                         emptyState
                     } else {
-                        LazyVStack(spacing: 0) {
+                        LazyVStack(spacing: 2) {
                             ForEach(model.sortedItems) { item in taskRow(item) }
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10).padding(.vertical, 8)
+                .padding(.horizontal, 8).padding(.vertical, 6)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -71,30 +65,38 @@ struct MemoWorkspaceView: View {
     }
 
     private var composer: some View {
-        HStack(spacing: 8) {
-            TextField("写下要做的事", text: $model.draftTitle)
-                .textFieldStyle(.roundedBorder)
+        HStack(spacing: 5) {
+            TextField("记一笔，如「明天14点开会」", text: $model.draftTitle)
+                .font(.system(size: 12))
+                .textFieldStyle(.plain)
                 .focused($titleFocused)
                 .onSubmit(add)
                 .accessibilityIdentifier("memo.title")
-                .frame(minWidth: 0)
+                .padding(.horizontal, 8)
+                .frame(height: 26)
+                .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: AetherTheme.controlRadius, style: .continuous).strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5))
+
             Button {
                 showingDeadlinePicker = true
             } label: {
                 Image(systemName: model.draftHasDeadline ? "calendar.badge.clock" : "calendar")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(model.draftHasDeadline ? Color.accentColor : Color.secondary)
+                    .frame(width: 24, height: 24)
+                    .background(model.draftHasDeadline ? Color.accentColor.opacity(0.14) : AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: 5))
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(model.draftHasDeadline ? .indigo : .secondary)
+            .buttonStyle(.plain)
             .help(model.draftHasDeadline ? "修改截止时间" : "设置截止时间")
             .accessibilityLabel(model.draftHasDeadline ? "修改截止时间" : "设置截止时间")
             .popover(isPresented: $showingDeadlinePicker, arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("截止时间").font(.headline)
-                DatePicker("截止时间", selection: $model.draftDeadline, displayedComponents: [.date, .hourAndMinute])
-                    .datePickerStyle(.compact)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("截止时间").font(.system(size: 13, weight: .semibold))
+                    DatePicker("截止时间", selection: $model.draftDeadline, displayedComponents: [.date, .hourAndMinute])
+                        .datePickerStyle(.compact)
                     HStack {
                         if model.draftHasDeadline {
-                            Button("清除手动时间", role: .destructive) {
+                            Button("清除", role: .destructive) {
                                 model.draftHasDeadline = false
                                 showingDeadlinePicker = false
                             }
@@ -103,18 +105,39 @@ struct MemoWorkspaceView: View {
                         Button("完成") {
                             model.draftHasDeadline = true
                             showingDeadlinePicker = false
-                        }
+                        }.buttonStyle(.borderedProminent)
                     }
                 }
-                .padding(14)
+                .padding(12)
             }
-            Button("添加", action: add)
-                .disabled(model.draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityIdentifier("memo.add")
+
+            Menu {
+                ForEach(MemoSortMode.allCases, id: \.self) { mode in
+                    Button { model.setSortMode(mode) } label: {
+                        if model.sortMode == mode { Label(mode.title, systemImage: "checkmark") }
+                        else { Text(mode.title) }
+                    }
+                }
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: 5))
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help(model.sortMode.title).accessibilityLabel("排序")
+
+            Button(action: add) {
+                Image(systemName: "plus")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(model.draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityIdentifier("memo.add")
+            .help("添加待办")
         }
-        .padding(5)
-        .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius))
-        .overlay(RoundedRectangle(cornerRadius: AetherTheme.controlRadius).strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5))
     }
 
     @ViewBuilder

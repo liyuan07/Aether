@@ -58,43 +58,67 @@ struct TimerPopover: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 6) {
-                HeaderView(statusText: statusText)
-                Toggle("刘海时间", isOn: $showRealtimeClock)
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
-                    .help("刘海实时时间")
-            }
+        AetherCard(padding: 10) {
+            VStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "timer")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.tint)
+                    Text("倒计时")
+                        .font(.system(size: 12, weight: .semibold))
+                    StatusPill(statusText, color: timerManager.isOvertime ? .red : (timerManager.isTimerActive ? .indigo : .secondary))
+                    Spacer(minLength: 4)
+                    Toggle("刘海时钟", isOn: $showRealtimeClock)
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .help("在刘海显示实时时间")
+                }
 
-            if timerManager.isTimerActive {
-                ActiveTimerSection(timerManager: timerManager)
-            } else {
-                CustomTimerSection(hours: $customHours, minutes: $customMinutes, seconds: $customSeconds, startAction: startCustomTimer)
-                    .onChange(of: customHours) { _, _ in updateStoredCustomDuration() }
-                    .onChange(of: customMinutes) { _, _ in updateStoredCustomDuration() }
-                    .onChange(of: customSeconds) { _, _ in updateStoredCustomDuration() }
-            }
+                if timerManager.isTimerActive {
+                    ActiveTimerSection(timerManager: timerManager)
+                } else {
+                    CustomTimerSection(hours: $customHours, minutes: $customMinutes, seconds: $customSeconds, startAction: startCustomTimer)
+                        .onChange(of: customHours) { _, _ in updateStoredCustomDuration() }
+                        .onChange(of: customMinutes) { _, _ in updateStoredCustomDuration() }
+                        .onChange(of: customSeconds) { _, _ in updateStoredCustomDuration() }
+                }
 
-            if eyeCareEnabled {
-                EyeCareStatusCard(manager: eyeCareManager)
-            }
+                if !timerPresets.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            ForEach(timerPresets) { preset in
+                                let active = timerManager.activePresetId == preset.id
+                                Button { startPreset(preset) } label: {
+                                    HStack(spacing: 4) {
+                                        Circle().fill(preset.color).frame(width: 5.5, height: 5.5)
+                                        Text(preset.name).font(.system(size: 11, weight: active ? .semibold : .medium))
+                                        Text(preset.formattedDuration)
+                                            .font(.system(size: 10))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .padding(.horizontal, 7).padding(.vertical, 4)
+                                    .background(
+                                        active ? preset.color.opacity(0.16) : AetherTheme.subtleFill,
+                                        in: Capsule()
+                                    )
+                                    .overlay(Capsule().strokeBorder(active ? preset.color.opacity(0.45) : AetherTheme.cardBorder, lineWidth: 0.5))
+                                }
+                                .buttonStyle(.plain)
+                                .help("开始 \(preset.name) · \(preset.formattedDuration)")
+                            }
+                        }
+                    }
+                }
 
-            Divider()
-
-            DisclosureGroup("常用预设（\(timerPresets.count)）") {
-                PresetList(presets: timerPresets, activePresetId: timerManager.activePresetId, startAction: startPreset)
-                    .animation(.smooth, value: timerManager.activePresetId)
-                    .padding(.top, 4)
+                if eyeCareEnabled {
+                    Divider()
+                    EyeCareStatusCard(manager: eyeCareManager)
+                }
             }
-            .font(.system(size: 11.5, weight: .medium))
         }
-        .padding(9)
-        .frame(maxWidth: .infinity)
-        .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.cardRadius))
-        .overlay(RoundedRectangle(cornerRadius: AetherTheme.cardRadius).strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5))
         .onAppear {
             syncCustomDuration(with: customTimerDuration)
         }
@@ -146,98 +170,65 @@ private struct EyeCareStatusCard: View {
     @ObservedObject var manager: EyeCareManager
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
                 Image(systemName: "eye.fill")
+                    .font(.system(size: 11))
                     .foregroundStyle(.green)
                     .accessibilityHidden(true)
-                Text("20-20-20 护眼")
-                    .font(.system(size: 13, weight: .semibold))
-                Spacer()
-                stateBadge
+                Text("护眼")
+                    .font(.system(size: 11.5, weight: .semibold))
+                StatusPill(badgeDetail, color: badgeColor)
+                Spacer(minLength: 4)
+                inlineActions
             }
-
-            stateContent
-
             if let message = manager.message {
                 Text(message)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .top) { Color.primary.opacity(0.1).frame(height: 0.5) }
         .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder
-    private var stateContent: some View {
+    private var inlineActions: some View {
         switch manager.state {
         case .stopped:
-            Text(ruleSummary)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
             Button(action: start) {
-                Label("开始护眼循环", systemImage: "play.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(maxWidth: .infinity)
+                Label("开始", systemImage: "play.fill").font(.system(size: 11, weight: .medium))
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-
+            .buttonStyle(.bordered).controlSize(.mini)
+            .help(ruleSummary)
         case .working:
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("本轮工作剩余")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Text(EyeCareManager.formattedDuration(manager.remainingTime(at: manager.displayDate)))
-                        .font(.system(size: 20, weight: .bold, design: .monospaced))
-                        .contentTransition(.numericText())
-                }
-                Spacer()
-                compactControls(primaryTitle: "暂停", primaryIcon: "pause.fill") {
-                    manager.pause()
-                }
-            }
-
-        case let .paused(_, remaining, reason):
-            VStack(alignment: .leading, spacing: 7) {
-                Text(pauseDescription(reason))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(EyeCareManager.formattedDuration(remaining))
-                    .font(.system(size: 18, weight: .bold, design: .monospaced))
-                compactControls(primaryTitle: "继续", primaryIcon: "play.fill", primaryAction: resume)
-            }
-
+            compactControls(primaryTitle: "暂停", primaryIcon: "pause.fill") { manager.pause() }
+        case let .paused(_, _, reason):
+            compactControls(primaryTitle: "继续", primaryIcon: "play.fill", primaryAction: resume)
+                .help(pauseDescription(reason))
         case .resting:
             EmptyView()
-
         case .awaitingCompletion:
-            compactControls(
-                primaryTitle: "开始下一轮",
-                primaryIcon: "play.fill",
-                stopTitle: "停止"
-            ) {
+            compactControls(primaryTitle: "下一轮", primaryIcon: "play.fill", stopTitle: "停止") {
                 _ = manager.completeRest()
             }
         }
     }
 
-    @ViewBuilder
-    private var stateBadge: some View {
-        Text(badgeText)
-            .font(.system(size: 9, weight: .semibold))
-            .foregroundStyle(badgeColor)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(badgeColor.opacity(0.14), in: Capsule())
+    private var badgeDetail: String {
+        switch manager.state {
+        case .stopped:
+            return "\(Int(manager.workDuration / 60))m/\(Int(manager.restDuration))s"
+        case .working:
+            return EyeCareManager.formattedDuration(manager.remainingTime(at: manager.displayDate))
+        case .resting:
+            return "休息中"
+        case .awaitingCompletion:
+            return "待确认"
+        case let .paused(_, remaining, _):
+            return "暂停 " + EyeCareManager.formattedDuration(remaining)
+        }
     }
 
     private func compactControls(
@@ -246,36 +237,25 @@ private struct EyeCareStatusCard: View {
         stopTitle: String = "结束",
         primaryAction: @escaping () -> Void
     ) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             Button(action: primaryAction) {
                 Label(primaryTitle, systemImage: primaryIcon)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(.bordered).controlSize(.mini)
 
             Button(role: .destructive, action: manager.stop) {
-                Label(stopTitle, systemImage: "stop.fill")
+                Image(systemName: "stop.fill")
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(.bordered).controlSize(.mini)
+            .help(stopTitle).accessibilityLabel(stopTitle)
         }
-        .font(.system(size: 11, weight: .medium))
+        .font(.system(size: 10.5, weight: .medium))
     }
 
     private var ruleSummary: String {
         let workMinutes = Int(manager.workDuration / 60)
         let restSeconds = Int(manager.restDuration)
         return "工作 \(workMinutes) 分钟后，看向约 6 米外休息 \(restSeconds) 秒"
-    }
-
-    private var badgeText: String {
-        switch manager.state {
-        case .stopped: return "未开始"
-        case .working: return "工作中"
-        case .resting: return "休息中"
-        case .awaitingCompletion: return "待确认"
-        case .paused: return "已暂停"
-        }
     }
 
     private var badgeColor: Color {
@@ -303,21 +283,6 @@ private struct EyeCareStatusCard: View {
 
     private func resume() {
         _ = manager.resume()
-    }
-}
-
-private struct HeaderView: View {
-    let statusText: String
-
-    var body: some View {
-        HStack {
-            Text("倒计时")
-                .font(.system(size: 13, weight: .semibold))
-            Spacer()
-            Text(statusText)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-        }
     }
 }
 
@@ -428,23 +393,28 @@ private struct CustomTimerSection: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 12) {
-                DurationStepper(title: "小时", value: $hours, range: 0...23)
-                DurationStepper(title: "分钟", value: $minutes, range: 0...59)
+        HStack(spacing: 6) {
+            HStack(spacing: 4) {
+                DurationStepper(title: "时", value: $hours, range: 0...23)
+                Text(":").font(.system(size: 14, weight: .semibold, design: .monospaced)).foregroundStyle(.tertiary)
+                DurationStepper(title: "分", value: $minutes, range: 0...59)
+                Text(":").font(.system(size: 14, weight: .semibold, design: .monospaced)).foregroundStyle(.tertiary)
                 DurationStepper(title: "秒", value: $seconds, range: 0...59)
             }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius, style: .continuous))
 
             Button(action: startAction) {
-                Label("开始倒计时", systemImage: "play.fill")
-                    .font(.system(size: 12, weight: .medium))
-                    .frame(maxWidth: .infinity)
+                Label("开始", systemImage: "play.fill")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .frame(maxHeight: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.regular)
             .disabled(totalSeconds == 0)
         }
-        .padding(.vertical, 4)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -454,120 +424,17 @@ private struct DurationStepper: View {
     let range: ClosedRange<Int>
 
     var body: some View {
-        Stepper(value: $value, in: range) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(String(format: "%02d", value))
-                    .font(.system(size: 26, weight: .medium, design: .rounded))
-                    .monospacedDigit()
-                    .fixedSize()
-                Text(title)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            }
+        HStack(spacing: 2) {
+            Text(String(format: "%02d", value))
+                .font(.system(size: 18, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .fixedSize()
+            Stepper("", value: $value, in: range)
+                .labelsHidden()
+                .controlSize(.mini)
         }
-        .frame(minWidth: 60, maxWidth: .infinity)
         .accessibilityLabel(title)
         .accessibilityValue("\(value)")
-    }
-}
-
-private struct PresetList: View {
-    private static let maximumVisiblePresets = 5
-    private static let presetRowHeight: CGFloat = 34
-    private static let rowSpacing: CGFloat = 2
-
-    let presets: [TimerPreset]
-    let activePresetId: UUID?
-    let startAction: (TimerPreset) -> Void
-
-    private var fiveRowHeight: CGFloat {
-        Self.presetRowHeight * CGFloat(Self.maximumVisiblePresets)
-            + Self.rowSpacing * CGFloat(Self.maximumVisiblePresets - 1)
-            + 8
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("预设")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-
-            if presets.isEmpty {
-                Text("在设置中添加常用预设")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else if presets.count <= Self.maximumVisiblePresets {
-                presetRows
-            } else {
-                ScrollView {
-                    presetRows
-                }
-                .frame(height: fiveRowHeight)
-                .scrollIndicators(.visible)
-            }
-        }
-    }
-
-    private var presetRows: some View {
-        VStack(spacing: Self.rowSpacing) {
-            ForEach(presets) { preset in
-                TimerPresetRow(preset: preset, isActive: activePresetId == preset.id) {
-                    startAction(preset)
-                }
-                .frame(height: Self.presetRowHeight)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-}
-
-private struct TimerPresetRow: View {
-    let preset: TimerPreset
-    let isActive: Bool
-    let action: () -> Void
-    @State private var isHovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(preset.color)
-                    .frame(width: 6, height: 6)
-                    .accessibilityHidden(true)
-
-                Text(preset.name)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Text(preset.formattedDuration)
-                    .font(.system(size: 11))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-
-                Image(systemName: isActive ? "checkmark" : "play.fill")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(isActive ? preset.color : Color.secondary)
-                    .frame(width: 12)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isActive ? preset.color.opacity(0.1) : Color.secondary.opacity(isHovering ? 0.07 : 0))
-            )
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
-        .help("开始\(preset.name) · \(preset.formattedDuration)")
-        .accessibilityLabel("开始\(preset.name)，\(preset.formattedDuration)")
-        .accessibilityValue(isActive ? "当前预设" : "")
     }
 }
 

@@ -20,45 +20,26 @@ public struct ProfileWorkspaceView: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 if compact && selected != nil && searchQuery.isEmpty {
-                    Button { selected = nil } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 11, weight: .semibold))
-                            .frame(width: 22, height: 22)
-                            .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: 5))
-                    }.help("返回资料目录")
+                    AetherIconButton("chevron.left", help: "返回资料目录") { selected = nil }
                 }
-                Label("求职资料", systemImage: "person.text.rectangle").font(.system(size: 13.5, weight: .semibold))
-                Spacer()
+                AetherSearchField("搜索求职资料…", text: $query)
+                AetherIconButton("sparkles", active: assistant, help: "AI 助手") {
+                    assistant.toggle()
+                    if compact { ProfileModule.shared.setAssistantVisible(assistant) }
+                }
                 if compact {
-                    Button("设置") { AppRouter.shared.send(.settings(.profile)) }
-                        .font(.system(size: 12))
+                    AetherIconButton("gearshape", help: "求职资料设置") {
+                        AppRouter.shared.send(.settings(.profile))
+                    }
                 } else {
-                    Button("悬浮窗", systemImage: "rectangle.on.rectangle") { AppRouter.shared.send(.profile) }
-                        .font(.system(size: 12))
-                }
-                Button { assistant.toggle(); if compact { ProfileModule.shared.setAssistantVisible(assistant) } } label: {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 12))
-                        .foregroundStyle(assistant ? Color.accentColor : Color.secondary)
-                        .frame(width: 22, height: 22)
-                        .background(assistant ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 5))
-                }.help("AI 助手")
-            }.padding(.horizontal, 10).padding(.vertical, 7)
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.system(size: 11.5)).foregroundStyle(.secondary)
-                TextField("搜索分类、标题、字段或内容", text: $query)
-                    .font(.system(size: 12))
-                    .textFieldStyle(.plain)
-                if !query.isEmpty {
-                    Button { query = ""; searchQuery = "" } label: {
-                        Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(.tertiary)
+                    AetherIconButton("rectangle.on.rectangle", help: "打开求职资料悬浮窗") {
+                        AppRouter.shared.send(.profile)
                     }
                 }
             }
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius))
-            .overlay(RoundedRectangle(cornerRadius: AetherTheme.controlRadius).strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5))
-            .padding(.horizontal, 10).padding(.bottom, 6)
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            .padding(.bottom, 5)
             AutofillControls(controller: store.autofill, store: store)
             Divider()
             HStack(spacing: 0) {

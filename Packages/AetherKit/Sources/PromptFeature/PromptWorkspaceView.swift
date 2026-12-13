@@ -8,7 +8,6 @@ struct PromptWorkspaceView: View {
         var id: String { rawValue }
     }
 
-    @Environment(\.panelBackAction) private var back
     @ObservedObject var model: PromptModel
     @State private var page: Page = .input
     @State private var confirmingClear = false
@@ -18,29 +17,22 @@ struct PromptWorkspaceView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 6) {
-                PanelToolbar("提示词优化", back: back) {
-                    Button {
-                        awaitingResult = false
-                        model.newPrompt()
-                        showInput()
-                    } label: { Image(systemName: "square.and.pencil") }
-                    .help("新建提示词")
-                    .accessibilityLabel("新建提示词")
-                    .accessibilityIdentifier("prompt.new")
-                    Button { AppRouter.shared.send(.settings(.prompt)) } label: { Image(systemName: "gearshape") }
-                        .help("提示词优化设置")
-                        .accessibilityLabel("提示词优化设置")
-                        .accessibilityIdentifier("prompt.openSettings")
-                }.buttonStyle(.borderless)
-                Picker("提示词页面", selection: $page) {
-                    ForEach(Page.allCases) { Text($0.rawValue).tag($0) }
+            HStack(spacing: 6) {
+                AetherSegmentedBar(Page.allCases, selection: $page, title: \.rawValue)
+                    .accessibilityIdentifier("prompt.pages")
+                AetherIconButton("square.and.pencil", help: "新建提示词") {
+                    awaitingResult = false
+                    model.newPrompt()
+                    showInput()
                 }
-                .pickerStyle(.segmented).labelsHidden()
-                .accessibilityIdentifier("prompt.pages")
-                .padding(.horizontal, 10)
+                .accessibilityIdentifier("prompt.new")
+                AetherIconButton("gearshape", help: "提示词优化设置") {
+                    AppRouter.shared.send(.settings(.prompt))
+                }
+                .accessibilityIdentifier("prompt.openSettings")
             }
-            .padding(.bottom, 7)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
             Divider()
 
             ScrollView {
@@ -59,7 +51,7 @@ struct PromptWorkspaceView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
-            actions.padding(8)
+            actions.padding(.horizontal, 10).padding(.vertical, 7)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: model.outputText) { _, _ in copied = false }

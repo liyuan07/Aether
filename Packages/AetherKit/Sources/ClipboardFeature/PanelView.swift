@@ -121,31 +121,28 @@ struct ClipboardPanelView: View {
 
     private var header: some View {
         VStack(spacing: 6) {
-            HStack(spacing: 8) {
-                Button(action: onClose) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("关闭")
+            HStack(spacing: 6) {
+                AetherIconButton("xmark", help: "关闭 (Esc)", action: onClose)
 
-                Image(systemName: "doc.on.clipboard.fill")
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(.indigo)
-                Text("剪切板管理器")
-                    .font(.system(size: 13.5, weight: .semibold))
-                Spacer()
+                ClipboardSearchBar(
+                    onQueryChange: panelModel.updateQuery,
+                    onMove: moveSelection,
+                    onActivate: { activateSelection() },
+                    onCancel: onClose
+                )
 
                 Button {
                     quickClipboardPresented.toggle()
                     ClipboardPanelKeyboardRouter.shared.area = .quickClipboard
                 } label: {
                     Image(systemName: "tray.full.fill")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(.indigo)
-                        .frame(width: 24, height: 22)
-                        .background(quickClipboardPresented ? Color.indigo.opacity(0.14) : AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: 5))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(quickClipboardPresented ? Color.accentColor : Color.indigo)
+                        .frame(width: 24, height: 24)
+                        .background(
+                            quickClipboardPresented ? Color.accentColor.opacity(0.16) : AetherTheme.subtleFill,
+                            in: RoundedRectangle(cornerRadius: AetherTheme.pillRadius, style: .continuous)
+                        )
                 }
                 .buttonStyle(.plain)
                 .help("常用内容")
@@ -158,49 +155,40 @@ struct ClipboardPanelView: View {
                     .frame(width: 310, height: 450)
                 }
 
-                Button {
+                AetherIconButton("trash", tint: .red, help: "清空当前分类") {
                     store.clear(selectedTab)
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.red)
-                        .frame(width: 24, height: 22)
-                        .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: 5))
                 }
-                .buttonStyle(.plain)
                 .disabled(!panelModel.hasContent(in: selectedTab))
-                .help("清空当前分类")
+                .opacity(panelModel.hasContent(in: selectedTab) ? 1 : 0.4)
 
-                Button {
+                AetherIconButton("gearshape", help: "剪贴板设置") {
                     onClose()
                     SettingsWindowController.shared.show()
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 22)
-                        .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: 5))
                 }
-                .buttonStyle(.plain)
-                .help("设置")
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .padding(.top, 9)
 
             HStack(spacing: 6) {
                 HStack(spacing: 2) {
                     ForEach(ClipboardTab.allCases) { tab in
+                        let isSelected = selectedTab == tab
                         Button {
-                            selectTab(tab)
+                            withAnimation(.easeOut(duration: 0.14)) { selectTab(tab) }
                         } label: {
                             Text(tab.name)
-                                .font(.system(size: 11.5, weight: selectedTab == tab ? .semibold : .regular))
-                                .foregroundStyle(selectedTab == tab ? .primary : .secondary)
+                                .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
+                                .foregroundStyle(isSelected ? .primary : .secondary)
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 4)
+                                .padding(.vertical, 3.5)
                                 .background(
-                                    selectedTab == tab ? AetherTheme.cardBackground : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 5)
+                                    Group {
+                                        if isSelected {
+                                            RoundedRectangle(cornerRadius: AetherTheme.pillRadius, style: .continuous)
+                                                .fill(AetherTheme.cardBackground)
+                                                .shadow(color: Color.black.opacity(0.08), radius: 1.5, y: 0.5)
+                                        }
+                                    }
                                 )
                                 .contentShape(Rectangle())
                         }
@@ -208,32 +196,17 @@ struct ClipboardPanelView: View {
                     }
                 }
                 .padding(2)
-                .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: 7))
+                .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius + 1, style: .continuous))
 
-                Button(action: toggleTabLock) {
-                    Image(systemName: lockedTab == nil ? "pin" : "pin.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(lockedTab == nil ? Color.secondary : Color.indigo)
-                        .frame(width: 24, height: 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6)
-                                .fill(lockedTab == nil ? AetherTheme.subtleFill : Color.indigo.opacity(0.14))
-                        )
-                }
-                .buttonStyle(.plain)
-                .help(lockedTab == nil ? "锁定当前分类" : "取消锁定并返回“全部”")
-                .accessibilityLabel(lockedTab == nil ? "锁定当前分类" : "取消锁定分类")
+                AetherIconButton(
+                    lockedTab == nil ? "pin" : "pin.fill",
+                    active: lockedTab != nil,
+                    help: lockedTab == nil ? "锁定当前分类" : "取消锁定并返回“全部”",
+                    action: toggleTabLock
+                )
             }
-            .padding(.horizontal, 12)
-
-            ClipboardSearchBar(
-                onQueryChange: panelModel.updateQuery,
-                onMove: moveSelection,
-                onActivate: { activateSelection() },
-                onCancel: onClose
-            )
-            .padding(.horizontal, 12)
-            .padding(.bottom, 6)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 7)
         }
         .simultaneousGesture(TapGesture().onEnded {
             ClipboardPanelKeyboardRouter.shared.area = .history
@@ -822,25 +795,24 @@ private struct ClipboardItemRow: View {
                 }
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
         .background(
-            RoundedRectangle(cornerRadius: 7)
+            RoundedRectangle(cornerRadius: AetherTheme.controlRadius + 1, style: .continuous)
                 .fill(
                     isSelected
-                        ? Color.accentColor.opacity(0.22)
-                        : (isHovered
-                            ? Color.secondary.opacity(0.08)
-                            : Color.clear)
+                        ? AetherTheme.selectedFill
+                        : (isHovered ? AetherTheme.hoverFill : Color.clear)
                 )
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 7)
-                .stroke(
-                    isFocused ? Color.accentColor.opacity(0.75) : .clear,
-                    lineWidth: 1
+            RoundedRectangle(cornerRadius: AetherTheme.controlRadius + 1, style: .continuous)
+                .strokeBorder(
+                    isFocused ? Color.accentColor.opacity(0.6) : .clear,
+                    lineWidth: 0.75
                 )
         )
+        .padding(.horizontal, 6)
         .contentShape(Rectangle())
         .onHover { hovering in
             isHovered = hovering

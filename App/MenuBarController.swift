@@ -115,10 +115,12 @@ typealias ControlCenterTab = ControlCenterDestination
 private struct ControlCenterView: View {
     @ObservedObject var startup: StartupController
     @ObservedObject var navigation: ControlCenterNavigation
+    @State private var dragging: ControlCenterTab?
+
     var body: some View {
         VStack(spacing: 0) {
             if startup.ready {
-                topStrip
+                topNavigationBar
                 Divider()
                 switch navigation.tab {
                 case .clipboard: ClipboardModule.shared.compactPanel()
@@ -128,10 +130,10 @@ private struct ControlCenterView: View {
                 case .overview:
                     ScrollView {
                         VStack(spacing: 8) {
-                            ControlCenterEntries(navigation: navigation)
                             TimerModule.shared.overview(isVisible: navigation.showing)
                             PortsModule.shared.summary()
-                        }.padding(8)
+                            quickLaunchDock
+                        }.padding(10)
                     }
                 }
             } else {
@@ -139,7 +141,7 @@ private struct ControlCenterView: View {
                     Image(systemName: "tray.and.arrow.down").font(.title).foregroundStyle(.indigo)
                     Text("欢迎使用 Aether").font(.headline)
                     Text(startup.message).font(.caption).foregroundStyle(.secondary)
-                    Button("继续迁移") { startup.prepare() }.disabled(startup.importing)
+                    Button("继续迁移") { startup.prepare() }.buttonStyle(.borderedProminent).disabled(startup.importing)
                     if startup.importing { ProgressView().controlSize(.small) }
                 }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -159,118 +161,116 @@ private struct ControlCenterView: View {
         }
     }
 
-    private var topStrip: some View {
-        HStack(spacing: 3) {
-            stripButton(.overview, icon: "square.grid.2x2", label: "首页")
-            ForEach(navigation.tabOrder) { tab in
-                stripButton(tab, icon: tab.symbol, label: shortTitle(tab))
-            }
-            Spacer(minLength: 2)
-            Button { AppRouter.shared.send(.profile) } label: {
-                Image(systemName: "person.text.rectangle")
-                    .font(.system(size: 12))
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("求职资料悬浮窗").accessibilityLabel("求职资料悬浮窗")
-            Button { AppRouter.shared.send(.settings(.general)) } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 12))
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("设置").accessibilityLabel("设置")
-        }
-        .padding(.horizontal, 8)
-        .frame(height: 34)
-    }
-
-    private func stripButton(_ target: ControlCenterTab, icon: String, label: String) -> some View {
-        let active = navigation.tab == target
-        return Button { navigation.tab = target } label: {
-            HStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 11, weight: active ? .semibold : .regular))
-                if active {
-                    Text(label).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+    private var topNavigationBar: some View {
+        HStack(spacing: 4) {
+            HStack(spacing: 2) {
+                navTab(.overview, icon: "square.grid.2x2", label: "总览")
+                ForEach(navigation.tabOrder) { tab in
+                    navTab(tab, icon: tab.symbol, label: shortTitle(tab))
+                        .onDrag {
+                            dragging = tab
+                            return NSItemProvider(object: tab.rawValue as NSString)
+                        }
+                        .onDrop(of: [.text], delegate: TabDropDelegate(destination: tab, navigation: navigation, dragging: $dragging))
+                        .accessibilityIdentifier("control-center.tab.\(tab.rawValue)")
                 }
             }
-            .padding(.horizontal, active ? 7 : 6)
-            .frame(height: 24)
+            .padding(2)
+            .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius + 1, style: .continuous))
+            .accessibilityLabel("功能入口，可拖动调整顺序")
+
+            Spacer(minLength: 2)
+
+            AetherIconButton("person.text.rectangle", help: "求职资料悬浮窗") {
+                AppRouter.shared.send(.profile)
+            }
+            AetherIconButton("gearshape", help: "设置") {
+                AppRouter.shared.send(.settings(.general))
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 36)
+    }
+
+    private func navTab(_ target: ControlCenterTab, icon: String, label: String) -> some View {
+        let active = navigation.tab == target
+        return Button {
+            withAnimation(.easeOut(duration: 0.14)) { navigation.tab = target }
+        } label: {
+            HStack(spacing: 3.5) {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: active ? .semibold : .regular))
+                if active {
+                    Text(label)
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, active ? 7.5 : 6.5)
+            .frame(height: 23)
             .foregroundStyle(active ? Color.accentColor : Color.secondary)
-            .background(active ? Color.accentColor.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .background(
+                Group {
+                    if active {
+                        RoundedRectangle(cornerRadius: AetherTheme.pillRadius, style: .continuous)
+                            .fill(AetherTheme.cardBackground)
+                            .shadow(color: Color.black.opacity(0.08), radius: 1.5, y: 0.5)
+                    }
+                }
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(target == .overview ? "首页" : target.title)
-        .accessibilityLabel(target == .overview ? "首页" : target.title)
+        .help(target == .overview ? "总览" : target.title)
+        .accessibilityLabel(target == .overview ? "总览" : target.title)
+    }
+
+    private var quickLaunchDock: some View {
+        HStack(spacing: 6) {
+            dockButton(icon: "doc.on.clipboard", title: "完整剪贴板", shortcut: "⇧⌘J") {
+                AppRouter.shared.send(.clipboard)
+            }
+            dockButton(icon: "person.text.rectangle", title: "求职悬浮窗", shortcut: nil) {
+                AppRouter.shared.send(.profile)
+            }
+        }
+    }
+
+    private func dockButton(icon: String, title: String, shortcut: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.tint)
+                Text(title)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if let shortcut {
+                    AetherKeycap(shortcut)
+                } else {
+                    Image(systemName: "arrow.up.forward")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 32)
+            .frame(maxWidth: .infinity)
+            .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.cardRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: AetherTheme.cardRadius, style: .continuous).strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func shortTitle(_ tab: ControlCenterTab) -> String {
         switch tab {
-        case .overview: "首页"
+        case .overview: "总览"
         case .clipboard: "剪贴板"
         case .shortcuts: "快捷"
         case .memo: "备忘"
         case .prompt: "提示词"
-        }
-    }
-}
-
-private struct ControlCenterEntries: View {
-    @ObservedObject var navigation: ControlCenterNavigation
-    @State private var dragging: ControlCenterTab?
-
-    var body: some View {
-        VStack(spacing: 6) {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                ForEach(navigation.tabOrder) { tab in
-                    Button { navigation.tab = tab } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: tab.symbol)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(.tint)
-                                .frame(width: 16)
-                            Text(tab.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.system(size: 8.5, weight: .semibold)).foregroundStyle(.tertiary)
-                        }
-                        .padding(.horizontal, 8).frame(minHeight: 30)
-                        .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius))
-                        .overlay(RoundedRectangle(cornerRadius: AetherTheme.controlRadius).strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .onDrag {
-                        dragging = tab
-                        return NSItemProvider(object: tab.rawValue as NSString)
-                    }
-                    .onDrop(of: [.text], delegate: TabDropDelegate(destination: tab, navigation: navigation, dragging: $dragging))
-                    .accessibilityHint("按住并拖动调整入口位置")
-                    .accessibilityIdentifier("control-center.tab.\(tab.rawValue)")
-                }
-            }
-            .accessibilityLabel("功能入口，可拖动调整顺序")
-
-            Button { AppRouter.shared.send(.profile) } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "person.text.rectangle")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.tint)
-                        .frame(width: 16)
-                    Text("求职资料悬浮窗").font(.system(size: 12, weight: .medium))
-                    Spacer(minLength: 0)
-                    Image(systemName: "arrow.up.forward").font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary)
-                }
-                .padding(.horizontal, 8).frame(minHeight: 28)
-                .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius))
-                .overlay(RoundedRectangle(cornerRadius: AetherTheme.controlRadius).strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
         }
     }
 }

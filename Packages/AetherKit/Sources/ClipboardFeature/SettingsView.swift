@@ -51,15 +51,15 @@ struct ClipboardSettingsView: View {
 
                 SettingsGroup("快捷访问") {
                     SettingsRow("打开剪贴板") {
-                        Text("⇧⌘J").monospaced().foregroundStyle(.secondary)
-                        Toggle("启用剪贴板快捷键", isOn: $shortcutEnabled).labelsHidden().toggleStyle(.switch)
+                        AetherKeycap("⇧⌘J")
+                        Toggle("启用剪贴板快捷键", isOn: $shortcutEnabled).labelsHidden().toggleStyle(.switch).controlSize(.small)
                     }
                     if let error = module.hotKeyError {
                         Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     }
                     SettingsRow("自动粘贴", description: accessibilityTrusted ? "可将选中的内容粘贴到前台应用。" : "粘贴到其他应用需要辅助功能权限。") {
                         if accessibilityTrusted {
-                            Label("已授权", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+                            StatusPill("已授权", color: .green, icon: "checkmark.circle.fill")
                         } else {
                             Button("前往授权") { AppRouter.shared.send(.settings(.permissions)) }
                         }

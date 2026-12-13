@@ -2,11 +2,11 @@ import SwiftUI
 
 /// Menu-bar dimensions remain independent from settings density.
 public enum AetherLayout {
-    public static let pageInset: CGFloat = 12
-    public static let groupSpacing: CGFloat = 10
-    public static let rowHeight: CGFloat = 30
+    public static let pageInset: CGFloat = 10
+    public static let groupSpacing: CGFloat = 8
+    public static let rowHeight: CGFloat = 28
     public static let panelInset: CGFloat = 10
-    public static let panelWidth: CGFloat = 348
+    public static let panelWidth: CGFloat = 352
 }
 
 /// Settings-only metrics; changing these must not resize the menu-bar workspace.
@@ -14,19 +14,211 @@ public enum SettingsLayout {
     public static let pageInset: CGFloat = 16
     public static let groupSpacing: CGFloat = 12
     public static let rowHeight: CGFloat = 34
-    public static let sidebarWidth: CGFloat = 156
-    public static let defaultSize = CGSize(width: 820, height: 560)
+    public static let sidebarWidth: CGFloat = 160
+    public static let defaultSize = CGSize(width: 840, height: 560)
     public static let minimumSize = CGSize(width: 740, height: 500)
 }
 
-/// Shared visual tokens for consistent surface, hairline, and radius language.
+/// Shared visual tokens for consistent surface, hairline, and radius language across Aether.
 public enum AetherTheme {
-    public static let cardRadius: CGFloat = 8
+    public static let cardRadius: CGFloat = 9
     public static let controlRadius: CGFloat = 6
+    public static let pillRadius: CGFloat = 5
     public static let hairline = Color.primary.opacity(0.08)
-    public static let cardBorder = Color.primary.opacity(0.07)
+    public static let cardBorder = Color.primary.opacity(0.09)
     public static let cardBackground = Color(nsColor: .controlBackgroundColor)
-    public static let subtleFill = Color.primary.opacity(0.04)
+    public static let elevatedSurface = Color(nsColor: .textBackgroundColor)
+    public static let subtleFill = Color.primary.opacity(0.045)
+    public static let hoverFill = Color.primary.opacity(0.075)
+    public static let selectedFill = Color.accentColor.opacity(0.14)
+}
+
+/// Elevated Bento card container used across Overview, Ports, Timer, and Workspaces.
+public struct AetherCard<Content: View>: View {
+    private let padding: CGFloat
+    private let content: Content
+    public init(padding: CGFloat = 10, @ViewBuilder content: () -> Content) {
+        self.padding = padding
+        self.content = content()
+    }
+    public var body: some View {
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.cardRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: AetherTheme.cardRadius, style: .continuous)
+                    .strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5)
+            )
+    }
+}
+
+/// Authentic macOS monospaced keyboard shortcut keycap pill.
+public struct AetherKeycap: View {
+    private let text: String
+    public init(_ text: String) { self.text = text }
+    public var body: some View {
+        Text(text)
+            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 5.5)
+            .padding(.vertical, 2)
+            .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5)
+            )
+    }
+}
+
+/// Unified compact search input with magnifying glass and clear button.
+public struct AetherSearchField: View {
+    private let placeholder: String
+    @Binding private var text: String
+    public init(_ placeholder: String, text: Binding<String>) {
+        self.placeholder = placeholder
+        self._text = text
+    }
+    public var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.tertiary)
+            TextField(placeholder, text: $text)
+                .font(.system(size: 12))
+                .textFieldStyle(.plain)
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .help("清除搜索")
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: AetherTheme.controlRadius, style: .continuous)
+                .strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5)
+        )
+    }
+}
+
+/// Compact interactive icon button with subtle hover surface.
+public struct AetherIconButton: View {
+    private let systemName: String
+    private let active: Bool
+    private let tint: Color?
+    private let helpText: String
+    private let action: () -> Void
+    @State private var hovered = false
+
+    public init(_ systemName: String, active: Bool = false, tint: Color? = nil, help: String, action: @escaping () -> Void) {
+        self.systemName = systemName
+        self.active = active
+        self.tint = tint
+        self.helpText = help
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                .foregroundStyle(tint ?? (active ? Color.accentColor : Color.secondary))
+                .frame(width: 24, height: 22)
+                .background(
+                    active
+                        ? Color.accentColor.opacity(0.14)
+                        : (hovered ? AetherTheme.hoverFill : Color.clear),
+                    in: RoundedRectangle(cornerRadius: AetherTheme.pillRadius, style: .continuous)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(helpText)
+        .accessibilityLabel(helpText)
+    }
+}
+
+/// Unified pill-segmented switcher with elevated active tab.
+public struct AetherSegmentedBar<Option: Hashable & Identifiable>: View {
+    private let options: [Option]
+    @Binding private var selection: Option
+    private let title: (Option) -> String
+    private let icon: ((Option) -> String)?
+
+    public init(_ options: [Option], selection: Binding<Option>, title: @escaping (Option) -> String, icon: ((Option) -> String)? = nil) {
+        self.options = options
+        self._selection = selection
+        self.title = title
+        self.icon = icon
+    }
+
+    public var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options) { option in
+                let isSelected = selection == option
+                Button {
+                    withAnimation(.easeOut(duration: 0.14)) { selection = option }
+                } label: {
+                    HStack(spacing: 4) {
+                        if let icon {
+                            Image(systemName: icon(option))
+                                .font(.system(size: 10.5, weight: isSelected ? .semibold : .regular))
+                        }
+                        Text(title(option))
+                            .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 6)
+                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                    .background(
+                        Group {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: AetherTheme.pillRadius, style: .continuous)
+                                    .fill(AetherTheme.cardBackground)
+                                    .shadow(color: Color.black.opacity(0.08), radius: 1.5, y: 0.5)
+                            }
+                        }
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius + 1, style: .continuous))
+    }
+}
+
+/// Shared compact status pill used across settings and workspaces.
+public struct StatusPill: View {
+    private let text: String
+    private let color: Color
+    private let icon: String?
+    public init(_ text: String, color: Color = .secondary, icon: String? = nil) {
+        self.text = text
+        self.color = color
+        self.icon = icon
+    }
+    public var body: some View {
+        HStack(spacing: 3.5) {
+            if let icon {
+                Image(systemName: icon).font(.system(size: 9, weight: .semibold))
+            }
+            Text(text).font(.system(size: 10.5, weight: .medium)).monospacedDigit()
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 7).padding(.vertical, 2)
+        .background(color.opacity(0.12), in: Capsule())
+    }
 }
 
 /// Feature views own their content; the application owns navigation.
@@ -42,7 +234,7 @@ public struct SettingsContent<Content: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title).font(.system(size: 16, weight: .semibold))
+                Text(title).font(.system(size: 15.5, weight: .semibold))
                 if let subtitle {
                     Text(subtitle)
                         .font(.system(size: 11.5))
@@ -52,12 +244,12 @@ public struct SettingsContent<Content: View>: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, SettingsLayout.pageInset)
-            .padding(.top, 13)
+            .padding(.top, 12)
             .padding(.bottom, 9)
             Divider()
             content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .font(.system(size: 13))
+        .font(.system(size: 12.5))
         .controlSize(.small)
     }
 }
@@ -135,19 +327,19 @@ public struct SettingsGroup<Content: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             header
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(.secondary)
-                .padding(.leading, 2)
+                .padding(.leading, 3)
             VStack(alignment: .leading, spacing: 0) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12).padding(.vertical, 2)
-                .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.cardRadius))
-                .overlay(RoundedRectangle(cornerRadius: AetherTheme.cardRadius).strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5))
+                .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.cardRadius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: AetherTheme.cardRadius, style: .continuous).strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5))
             footer
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 2)
+                .padding(.leading, 3)
         }
     }
 }
@@ -169,7 +361,7 @@ public struct SettingsRow<Content: View>: View {
     }
     public var body: some View {
         HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 1.5) {
                 Text(title).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
                 if let description {
                     Text(description).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -241,29 +433,6 @@ public struct SettingsStepperRow: View {
     }
 }
 
-/// Shared compact status pill used across settings and workspaces.
-public struct StatusPill: View {
-    private let text: String
-    private let color: Color
-    private let icon: String?
-    public init(_ text: String, color: Color = .secondary, icon: String? = nil) {
-        self.text = text
-        self.color = color
-        self.icon = icon
-    }
-    public var body: some View {
-        HStack(spacing: 4) {
-            if let icon {
-                Image(systemName: icon).font(.system(size: 9.5, weight: .semibold))
-            }
-            Text(text).font(.system(size: 10.5, weight: .medium))
-        }
-        .foregroundStyle(color)
-        .padding(.horizontal, 7).padding(.vertical, 2.5)
-        .background(color.opacity(0.11), in: Capsule())
-    }
-}
-
 /// Shared chrome. The application supplies navigation; each feature supplies its actions.
 public struct PanelToolbar<Actions: View>: View {
     private let title: String
@@ -277,14 +446,8 @@ public struct PanelToolbar<Actions: View>: View {
     public var body: some View {
         HStack(spacing: 6) {
             if let back {
-                Button(action: back) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 22, height: 22)
-                        .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: 5))
-                }
-                .help("返回首页").accessibilityLabel("返回首页")
-                .accessibilityIdentifier("control-center.back")
+                AetherIconButton("chevron.left", help: "返回首页", action: back)
+                    .accessibilityIdentifier("control-center.back")
             }
             Text(title).font(.system(size: 12.5, weight: .semibold))
             Spacer(minLength: 6)
@@ -292,7 +455,7 @@ public struct PanelToolbar<Actions: View>: View {
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, AetherLayout.panelInset)
-        .frame(minHeight: 34)
+        .frame(minHeight: 32)
     }
 }
 

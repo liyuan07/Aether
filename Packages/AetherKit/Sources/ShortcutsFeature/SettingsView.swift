@@ -25,21 +25,26 @@ struct ShortcutSettingsView: View {
                         )
                         .id(rule.id)
                     } label: {
-                        HStack(spacing: 10) {
-                            Circle()
-                                .fill(rule.isEnabled ? Color.green : Color.secondary.opacity(0.35))
-                                .frame(width: 7, height: 7)
-                            Text(rule.name).lineLimit(1)
+                        HStack(spacing: 8) {
+                            Toggle("", isOn: Binding(
+                                get: { model.rule(withID: rule.id)?.isEnabled ?? rule.isEnabled },
+                                set: { enabled in
+                                    var updated = model.rule(withID: rule.id) ?? rule
+                                    updated.isEnabled = enabled
+                                    model.update(updated)
+                                }
+                            ))
+                            .labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                            Text(rule.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
                             Spacer()
                             if !model.findings(for: rule.id).isEmpty {
                                 Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 11))
                                     .foregroundStyle(.orange)
                             }
-                            Text(rule.source.displayString)
-                                .font(.system(size: 13, design: .monospaced)).foregroundStyle(.secondary)
-                                .padding(.horizontal, 8).padding(.vertical, 4)
-                                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 5))
+                            AetherKeycap(rule.source.displayString)
                             Image(systemName: "line.3.horizontal")
+                                .font(.system(size: 10))
                                 .foregroundStyle(.tertiary).help("拖动调整顺序")
                         }
                         .frame(minHeight: SettingsLayout.rowHeight)
@@ -73,38 +78,35 @@ struct ShortcutSettingsView: View {
     }
 
     private var settingsHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                Image(systemName: model.permissionGranted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
-                    .foregroundStyle(model.permissionGranted ? .green : .orange)
-                Text(model.permissionGranted ? "辅助功能权限已开启" : "快捷键暂未生效：需要辅助功能权限")
-                    .font(.callout)
-                if !model.permissionGranted {
-                    Button("打开系统设置") { AccessibilityPermission.openSettings() }
-                }
-                Spacer()
+        HStack(spacing: 8) {
+            StatusPill(
+                model.permissionGranted ? "辅助功能已开启" : "需要辅助功能权限",
+                color: model.permissionGranted ? .green : .orange,
+                icon: model.permissionGranted ? "checkmark.shield.fill" : "exclamationmark.shield.fill"
+            )
+            if !model.permissionGranted {
+                Button("授权") { AccessibilityPermission.openSettings() }
             }
-            HStack(spacing: 10) {
-                Stepper(
-                    value: Binding(
-                        get: { model.shortcutGuideHoldDuration },
-                        set: model.setShortcutGuideHoldDuration
-                    ),
-                    in: ShortcutGuideConfiguration.minimumHoldDuration...ShortcutGuideConfiguration.maximumHoldDuration,
-                    step: ShortcutGuideConfiguration.holdDurationStep
-                ) {
-                    Text("长按双 ⌘ 显示提示：\(model.shortcutGuideHoldDuration, specifier: "%.1f") 秒")
-                        .font(.callout.monospacedDigit())
-                }
-                .help("调整双 Command 唤出快捷键表所需的长按时间")
-                Spacer()
-                if model.isScanningConflicts { ProgressView().controlSize(.small) }
-                Button("扫描冲突") { model.rescanConflicts() }
-                    .disabled(model.isScanningConflicts)
+            Divider().frame(height: 14)
+            Stepper(
+                value: Binding(
+                    get: { model.shortcutGuideHoldDuration },
+                    set: model.setShortcutGuideHoldDuration
+                ),
+                in: ShortcutGuideConfiguration.minimumHoldDuration...ShortcutGuideConfiguration.maximumHoldDuration,
+                step: ShortcutGuideConfiguration.holdDurationStep
+            ) {
+                Text("双 ⌘ 提示 \(model.shortcutGuideHoldDuration, specifier: "%.1f")s")
+                    .font(.system(size: 11.5)).monospacedDigit().foregroundStyle(.secondary)
             }
+            .help("调整双 Command 唤出快捷键表所需的长按时间")
+            Spacer()
+            if model.isScanningConflicts { ProgressView().controlSize(.mini) }
+            Button("扫描冲突") { model.rescanConflicts() }
+                .disabled(model.isScanningConflicts)
         }
         .padding(.horizontal, SettingsLayout.pageInset)
-        .padding(.vertical, 8)
+        .padding(.vertical, 7)
     }
 
 }
