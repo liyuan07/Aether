@@ -1,4 +1,6 @@
 import Foundation
+import CAetherCore
+import RustCore
 import SharedSupport
 
 /// Each task owns a frozen service configuration and a separate local credential file.
@@ -70,16 +72,19 @@ enum ProfileAIUse: String, CaseIterable, Identifiable {
         guard var c = URLComponents(string: value), let host = c.host, !host.isEmpty,
               c.user == nil, c.password == nil, c.query == nil, c.fragment == nil,
               c.port.map({ (1...65535).contains($0) }) ?? true,
-              c.scheme == "https" || (c.scheme == "http" && ["localhost", "127.0.0.1", "::1"].contains(host)),
               value.rangeOfCharacter(from: .whitespacesAndNewlines) == nil, !model.isEmpty,
               config.key.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil else {
             throw ProfileError.message("请填写有效的 HTTPS 服务地址和模型名称；本机服务可使用 HTTP，密钥不能含空白。")
         }
-        var path = c.path
-        while path.hasSuffix("/") { path.removeLast() }
-        if path.isEmpty { path = "/v1" }
-        if !path.hasSuffix("/chat/completions") { path += "/chat/completions" }
-        c.path = path
+        let scheme: UInt8 = c.scheme == "https" ? 2 : (c.scheme == "http" ? 1 : 0)
+        guard let normalized = try? RustBytes.withUTF8(host, { h in
+            try RustBytes.withUTF8(c.path) { p in
+                try RustBuffer.take(aether_prompt_endpoint(scheme, h, p))
+            }
+        }) else {
+            throw ProfileError.message("请填写有效的 HTTPS 服务地址和模型名称；本机服务可使用 HTTP，密钥不能含空白。")
+        }
+        c.path = String(decoding: normalized, as: UTF8.self)
         guard let endpoint = c.url?.absoluteString else { throw ProfileError.message("服务地址无效。") }
         return AIServiceConfiguration(endpoint: endpoint, model: model, key: config.key)
     }

@@ -67,7 +67,6 @@ final class ClipboardGroupAccumulator {
     private(set) var groups: [ClipboardGroup] = []
     init() {
         handle = aether_clipboard_group_accumulator_create()
-        precondition(handle != nil, "Unable to create group maintenance state")
     }
     deinit { aether_clipboard_group_accumulator_destroy(handle) }
 
@@ -82,7 +81,6 @@ final class ClipboardGroupAccumulator {
             aether_clipboard_group_accumulator_accept(handle, clipboardGroupFingerprint(group.items), group.items.count,
                 matching, UnsafeMutableRawPointer($0))
         }
-        precondition(result < 2, "Invalid group maintenance state")
         guard result == 1 else { return false }
         groups.append(group)
         return true

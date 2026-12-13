@@ -10,3 +10,14 @@ public struct AIServiceConfiguration {
 @MainActor public enum AIServiceProvider {
     public static var configuration: (() throws -> AIServiceConfiguration)?
 }
+
+/// Shared URLSession redirect blocker for AI API calls; never follows redirects to prevent credential leakage.
+public final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    public override init() { super.init() }
+    public func urlSession(_ session: URLSession, task: URLSessionTask,
+                           willPerformHTTPRedirection response: HTTPURLResponse,
+                           newRequest request: URLRequest,
+                           completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}

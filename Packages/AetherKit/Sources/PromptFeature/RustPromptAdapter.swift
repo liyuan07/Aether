@@ -4,8 +4,7 @@ import RustCore
 import CAetherCore
 
 func withPromptUTF8<T>(_ text: String, _ body: (AetherBytes) throws -> T) rethrows -> T {
-    if let result = try text.utf8.withContiguousStorageIfAvailable({ try body(AetherBytes(data: $0.baseAddress, length: $0.count)) }) { return result }
-    return try Array(text.utf8).withUnsafeBufferPointer { try body(AetherBytes(data: $0.baseAddress, length: $0.count)) }
+    try RustBytes.withUTF8(text, body)
 }
 func promptCoreData(_ handle: UnsafeMutableRawPointer?, httpStatus: Int = 0) throws -> Data {
     do { return try RustBuffer.take(handle) }

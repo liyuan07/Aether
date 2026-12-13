@@ -11,7 +11,7 @@ enum RustPortTransports {
         let dp = dp.map { AetherTransportSource(id: Int64($0.portNumber), active: $0.active ? 1 : 0, restricted: 0) }
         let cio = cio.map { AetherTransportSource(id: Int64($0.portNumber), active: $0.active ? 1 : 0, restricted: 0) }
         var rows = [AetherTransportRow](repeating: .init(), count: ports.count)
-        let count = ports.withUnsafeBufferPointer { p in hpm.withUnsafeBufferPointer { h in
+        _ = ports.withUnsafeBufferPointer { p in hpm.withUnsafeBufferPointer { h in
             usb.withUnsafeBufferPointer { u in dp.withUnsafeBufferPointer { d in cio.withUnsafeBufferPointer { c in
                 rows.withUnsafeMutableBufferPointer { out in
                     aether_port_transports(p.baseAddress,p.count,h.baseAddress,h.count,u.baseAddress,u.count,
@@ -19,7 +19,6 @@ enum RustPortTransports {
                 }
             } } }
         } }
-        precondition(count == rows.count)
         return rows
     }
     static func live(

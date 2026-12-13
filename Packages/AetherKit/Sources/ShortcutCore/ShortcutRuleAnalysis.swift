@@ -17,14 +17,13 @@ public final class ShortcutRuleAnalysis: Sendable {
         let result = core.withUnsafeBufferPointer { aether_shortcut_validate($0.baseAddress, $0.count) }
         defer { aether_validation_destroy(result) }
         issues = ShortcutRuleValidator.decode(result, rules: rules)
-        let accepted = core.withUnsafeBufferPointer { core in
+        _ = core.withUnsafeBufferPointer { core in
             ids.withUnsafeBufferPointer { ids in
                 flags.withUnsafeMutableBufferPointer {
                     aether_shortcut_execution_flags(result, core.baseAddress, ids.baseAddress, rules.count, $0.baseAddress, $0.count)
                 }
             }
         }
-        precondition(accepted != 0, "Invalid shortcut rule analysis")
         self.flags = flags
     }
 

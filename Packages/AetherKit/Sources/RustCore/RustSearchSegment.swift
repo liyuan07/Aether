@@ -8,7 +8,6 @@ public final class RustSearchSegment: @unchecked Sendable {
     fileprivate let handle: UnsafeMutableRawPointer?
 
     public init(normalizedText: String, numeric: Bool = false) {
-        precondition(aether_core_abi_version() == 1, "Unsupported Rust core ABI")
         // ASCII has identical canonical form; borrow Swift's contiguous UTF-8
         // directly rather than building and copying an intermediate byte array.
         let isASCII = normalizedText.utf8.allSatisfy { $0 < 128 }

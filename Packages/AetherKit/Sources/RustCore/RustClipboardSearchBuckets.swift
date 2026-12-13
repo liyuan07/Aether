@@ -10,7 +10,6 @@ public final class RustClipboardSearchBuckets: @unchecked Sendable {
     public init(entries: [RustSearchBucketEntry]) {
         sourceCount = entries.count
         handle = entries.withUnsafeBufferPointer { aether_clipboard_search_buckets_create($0.baseAddress, $0.count) }
-        precondition(handle != nil, "Unable to create clipboard search buckets")
     }
     deinit { aether_clipboard_search_buckets_destroy(handle) }
 

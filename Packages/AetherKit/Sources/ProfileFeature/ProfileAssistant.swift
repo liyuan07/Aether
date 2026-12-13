@@ -1,6 +1,9 @@
 import Foundation
+import CAetherCore
+import RustCore
+import SharedSupport
 
-public struct ProfileOperation: Decodable {
+public struct ProfileOperation: Codable {
     public var action: String
     public var sectionID: String?
     public var entryID: String?
@@ -11,46 +14,25 @@ public struct ProfileOperation: Decodable {
     public var precision: String?
     public var fields: [NewProfileField]?
 }
-public struct NewProfileField: Decodable { public var label: String; public var value: String; public var precision: String? }
-public struct ProfileAIReply: Decodable {
+public struct NewProfileField: Codable { public var label: String; public var value: String; public var precision: String? }
+public struct ProfileAIReply: Codable {
     public var question: String?
     public var summary: String
     public var operations: [ProfileOperation]?
     public func applying(to original: ProfileDocument) throws -> ProfileDocument {
-        guard question?.isEmpty != false else { throw ProfileError.message("请先回答助手的问题。") }
-        var result = original
-        for op in operations ?? [] {
-            if op.action == "addSection" {
-                guard let title = op.title, !title.isEmpty else { throw ProfileError.message("新分类缺少标题。") }
-                result.sections.append(ProfileSection(title: title)); continue
-            }
-            guard let si = result.sections.firstIndex(where: { $0.id == op.sectionID }) else { throw ProfileError.message("AI 引用了不存在的分类，资料未修改。") }
-            switch op.action {
-            case "renameSection":
-                guard let title = op.title else { throw ProfileError.message("缺少分类标题。") }; result.sections[si].title = title
-            case "addEntry":
-                guard let title = op.title else { throw ProfileError.message("缺少条目标题。") }
-                var fields = (op.fields ?? []).map { ProfileField(label: $0.label, value: $0.value, precision: $0.precision ?? "文本") }
-                if let label = op.label { fields.append(ProfileField(label: label, value: op.value ?? "", precision: op.precision ?? "文本")) }
-                result.sections[si].entries.append(ProfileEntry(title: title, fields: fields))
-            default:
-                guard let ei = result.sections[si].entries.firstIndex(where: { $0.id == op.entryID }) else { throw ProfileError.message("AI 引用了不存在的条目，资料未修改。") }
-                if op.action == "renameEntry" { guard let title = op.title else { throw ProfileError.message("缺少条目标题。") }; result.sections[si].entries[ei].title = title }
-                else if op.action == "addField" { guard let label = op.label else { throw ProfileError.message("缺少字段名称。") }; result.sections[si].entries[ei].fields.append(ProfileField(label: label, value: op.value ?? "", precision: op.precision ?? "文本")) }
-                else if op.action == "updateField" {
-                    guard let fi = result.sections[si].entries[ei].fields.firstIndex(where: { $0.id == op.fieldID }) else { throw ProfileError.message("AI 引用了不存在的字段，资料未修改。") }
-                    if let label = op.label { result.sections[si].entries[ei].fields[fi].label = label }
-                    if let value = op.value { result.sections[si].entries[ei].fields[fi].value = value }
-                    if let precision = op.precision { result.sections[si].entries[ei].fields[fi].precision = precision }
-                } else { throw ProfileError.message("AI 返回不支持的编辑操作，资料未修改。") }
+        let docData = try JSONEncoder().encode(original)
+        let replyData = try JSONEncoder().encode(self)
+        let updated = try profileCoreCall {
+            RustBytes.withData(docData) { d in
+                RustBytes.withData(replyData) { r in
+                    aether_profile_apply_reply(d, r)
+                }
             }
         }
-        try result.validate(); return result
+        return try JSONDecoder().decode(ProfileDocument.self, from: updated)
     }
 }
-final class ProfileRedirectBlocker: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
-}
+
 public enum ProfileAssistant {
     public static func edit(document: ProfileDocument, instruction: String, endpoint: String, model: String, key: String, session injectedSession: URLSession? = nil) async throws -> ProfileAIReply {
         guard let url = URL(string: endpoint), let c = URLComponents(url: url, resolvingAgainstBaseURL: false), c.user == nil, c.password == nil, c.query == nil, c.fragment == nil, c.host?.isEmpty == false, c.port.map({ (1...65535).contains($0) }) ?? true,
@@ -66,9 +48,9 @@ public enum ProfileAssistant {
         request.httpBody = try JSONSerialization.data(withJSONObject: ["model":model,"messages":[["role":"system","content":rules],["role":"user","content":"当前资料：\n\(encoded)\n编辑请求：\n\(instruction)"]]])
         let config = URLSessionConfiguration.ephemeral; config.urlCache = nil; config.httpCookieStorage = nil; config.timeoutIntervalForResource = 120
         let session = injectedSession ?? URLSession(configuration: config); defer { session.invalidateAndCancel() }
-        let (data, response) = try await session.data(for: request, delegate: ProfileRedirectBlocker())
+        let (data, response) = try await session.data(for: request, delegate: NoRedirectDelegate())
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw ProfileError.message("AI 请求失败，请检查服务地址、密钥和额度。") }
-        guard let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any], let choices = raw["choices"] as? [[String: Any]], let choice = choices.first, choice["finish_reason"] as? String == "stop", let message = choice["message"] as? [String: Any], let content = message["content"] as? String else { throw ProfileError.message("AI 返回不完整，资料未修改。") }
+        guard let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let choices = raw["choices"] as? [[String: Any]], let choice = choices.first, choice["finish_reason"] as? String == "stop", let message = choice["message"] as? [String: Any], let content = message["content"] as? String else { throw ProfileError.message("AI 返回不完整，资料未修改。") }
         let result: ProfileAIReply
         do { result = try JSONDecoder().decode(ProfileAIReply.self, from: Data(content.utf8)) } catch { throw ProfileError.message("AI 未返回有效的编辑 JSON，资料未修改。") }
         if result.question?.isEmpty == false && !(result.operations ?? []).isEmpty { throw ProfileError.message("AI 同时返回问题与修改，资料未修改。") }

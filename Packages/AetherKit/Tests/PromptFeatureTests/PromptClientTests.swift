@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import SharedSupport
 @testable import PromptFeature
 
 final class PromptClientTests: XCTestCase {
@@ -141,8 +142,8 @@ final class PromptClientTests: XCTestCase {
                                        httpVersion: nil, headerFields: nil)!
         let task = session.dataTask(with: URL(string: configuration.baseURL)!)
         var called = false
-        PromptRedirectBlocker().urlSession(session, task: task, willPerformHTTPRedirection: response,
-                                           newRequest: redirect) { request in
+        NoRedirectDelegate().urlSession(session, task: task, willPerformHTTPRedirection: response,
+                                        newRequest: redirect) { request in
             called = true
             XCTAssertNil(request)
         }

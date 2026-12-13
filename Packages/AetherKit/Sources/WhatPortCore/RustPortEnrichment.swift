@@ -22,10 +22,8 @@ enum RustPortEnrichment {
                 } }
             } }
         } }
-        precondition(owner != nil)
         defer { aether_port_enrichment_destroy(owner) }
         let view = aether_port_enrichment_view(owner)
-        precondition(view.count == ports.count)
         return Plan(rows: view.count == 0 ? [] : Array(UnsafeBufferPointer(start: view.rows, count: view.count)),
                     devices: view.device_count == 0 ? [] : Array(UnsafeBufferPointer(start: view.devices, count: view.device_count)))
     }

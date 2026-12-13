@@ -1,4 +1,6 @@
 import AppKit
+import CAetherCore
+import RustCore
 import SharedSupport
 
 public enum AutofillBrowser: String, CaseIterable, Identifiable {
@@ -85,14 +87,11 @@ actor AutofillBrowserDriver {
 
 struct AutofillPayload {
     static func profile(_ document: ProfileDocument) throws -> String {
-        try document.validate()
-        var sections: [String: Any] = [:]
-        for (index, section) in document.sections.enumerated() {
-            sections["section-\(index)"] = ["title": section.title, "kind": "repeat", "items": section.entries.map { entry in
-                ["title": entry.title, "values": [String: String](), "custom": entry.fields.filter { !$0.value.isEmpty }.map { ["label": $0.label, "value": $0.value] }] as [String: Any]
-            }]
+        let data = try JSONEncoder().encode(document)
+        let payload = try profileCoreCall {
+            RustBytes.withData(data) { aether_profile_autofill_payload($0) }
         }
-        return String(decoding: try JSONSerialization.data(withJSONObject: ["schemaVersion": 2, "sections": sections, "customSections": []]), as: UTF8.self)
+        return String(decoding: payload, as: UTF8.self)
     }
     static func script(document: ProfileDocument, run: String, ai: Bool) throws -> String {
         func resource(_ name: String) throws -> String {
@@ -124,17 +123,19 @@ struct AutofillPayload {
     /// Remove known values even if a site's labels/headings contain them. Current input
     /// values and nearby text are omitted by the JS metadata allowlist before this step.
     static func redacted(_ messages: [[String: String]], document: ProfileDocument) -> [[String: String]] {
-        let values = Set(document.sections.flatMap { section in section.entries.flatMap { entry in
-            entry.fields.map(\.value) + (entry.title == section.title ? [] : [entry.title])
-        }}).filter { $0.count >= 2 }.sorted { $0.count > $1.count }
-        return messages.map { message in
-            var result = message
-            if var content = result["content"] {
-                for value in values { content = content.replacingOccurrences(of: value, with: "【本机资料值】") }
-                result["content"] = content
-            }
-            return result
+        guard let docData = try? JSONEncoder().encode(document),
+              let msgData = try? JSONEncoder().encode(messages),
+              let out = try? profileCoreCall({
+                  RustBytes.withData(docData) { d in
+                      RustBytes.withData(msgData) { m in
+                          aether_profile_redact_messages(d, m)
+                      }
+                  }
+              }),
+              let decoded = try? JSONDecoder().decode([[String: String]].self, from: out) else {
+            return messages
         }
+        return decoded
     }
 }
 
@@ -241,10 +242,6 @@ struct AutofillPayload {
     }
 }
 
-private final class AutofillRedirectBlocker: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
-}
-
 enum AutofillAI {
     static func complete(messages: [[String: String]], configuration c: AIServiceConfiguration, session injectedSession: URLSession? = nil) async throws -> String {
         guard let url = URL(string: c.endpoint), let host = url.host, url.user == nil, url.password == nil,
@@ -256,7 +253,7 @@ enum AutofillAI {
         request.httpBody = try JSONSerialization.data(withJSONObject: ["model": c.model, "messages": messages, "temperature": 0])
         let config = URLSessionConfiguration.ephemeral; config.urlCache = nil; config.httpCookieStorage = nil
         let session = injectedSession ?? URLSession(configuration: config); defer { session.invalidateAndCancel() }
-        let (data, response) = try await session.data(for: request, delegate: AutofillRedirectBlocker())
+        let (data, response) = try await session.data(for: request, delegate: NoRedirectDelegate())
         guard let http = response as? HTTPURLResponse else { throw ProfileError.message("AI 服务未返回有效响应。") }
         guard http.statusCode == 200 else {
             let reason: String

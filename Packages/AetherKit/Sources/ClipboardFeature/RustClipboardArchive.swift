@@ -4,8 +4,7 @@ import CAetherCore
 import RustCore
 
 func clipboardArchiveText(_ bytes: AetherBytes) -> String {
-    guard bytes.length != 0, let data = bytes.data else { return "" }
-    return String(decoding: UnsafeBufferPointer(start: data, count: bytes.length), as: UTF8.self)
+    RustBytes.string(from: bytes)
 }
 
 /// Rust owns archive parsing/records/write protection; native values are copied before views expire.

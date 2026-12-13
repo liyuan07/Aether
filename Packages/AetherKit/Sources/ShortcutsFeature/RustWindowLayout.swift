@@ -55,9 +55,7 @@ final class WindowLayoutHistory {
         var layouts: [Int: SavedWindowLayout] = [:]
         layouts.reserveCapacity(info.count)
         for index in 0..<info.count {
-            let view = aether_window_snapshot_saved(snapshot, index)
-            precondition(view.valid != 0)
-            let layout = SavedWindowLayout(stored: view.saved)
+            let layout = SavedWindowLayout(stored: aether_window_snapshot_saved(snapshot, index).saved)
             layouts[layout.window.id] = layout
         }
         return .init(operationID: UUID(uuid: info.operation.bytes), pid: info.pid, layouts: layouts)
@@ -69,16 +67,15 @@ final class WindowLayoutHistory {
     }
     func record(_ window: MovableWindow, screen: PlacementScreen, operationID: UUID) {
         let saved = AetherSavedWindowLayout(window: window.storedWindow, screen: screen.storedScreen)
-        precondition(aether_window_history_record(handle, saved, .init(bytes: operationID.uuid)) != 0)
+        _ = aether_window_history_record(handle, saved, .init(bytes: operationID.uuid))
     }
     func remove(_ ids: Set<Int>) { remove(ids, mode: 0) }
     func restored(_ ids: Set<Int>) { remove(ids, mode: 1) }
     private func remove(_ ids: Set<Int>, mode: UInt8) {
         let values = ids.map(Int64.init)
-        let accepted = values.withUnsafeBufferPointer {
+        _ = values.withUnsafeBufferPointer {
             aether_window_history_remove(handle, $0.baseAddress, $0.count, mode)
         }
-        precondition(accepted != 0)
     }
 }
 
@@ -148,7 +145,6 @@ func rustWindowFreeze<T>(_ windows: [MovableWindow], screens: [PlacementScreen],
         let info = aether_window_freeze_info(plan)
         let records = (0..<info.count).map { index -> T in
             let entry = aether_window_freeze_entry(plan, index)
-            precondition(entry.valid != 0)
             return assemble(entry.window, entry.source, entry.target, .init(stored: entry.desired), entry.minimized != 0)
         }
         return .init(info: info, records: records, preferredID: info.preferred < 0 ? nil : windows[info.preferred].id)

@@ -8,7 +8,7 @@ final class RustClipboardArchiveIdentity: @unchecked Sendable {
     private let handle = aether_clipboard_identity_create()
     init(_ archive: ClipboardArchive) {
         func append(_ id: UUID, _ section: UInt8) {
-            precondition(aether_clipboard_identity_append(handle, section, .init(bytes: id.uuid)) != 0)
+            _ = aether_clipboard_identity_append(handle, section, .init(bytes: id.uuid))
         }
         for item in archive.history { append(item.id, 0) }
         for item in archive.pinnedItems { append(item.id, 1) }

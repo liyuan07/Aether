@@ -1,5 +1,7 @@
 import Foundation
 import CAetherCore
+import RustCore
+import SharedSupport
 
 public protocol PromptOptimizing {
     func optimize(input: String, configuration: PromptConfiguration, apiKey: String) async throws -> String
@@ -54,7 +56,7 @@ public enum PromptClientError: LocalizedError, Equatable {
 
 public final class PromptClient: PromptOptimizing {
     private let session: URLSession
-    private let redirectDelegate = PromptRedirectBlocker()
+    private let redirectDelegate = NoRedirectDelegate()
 
     public init(session: URLSession? = nil) {
         if let session {
@@ -82,8 +84,8 @@ public final class PromptClient: PromptOptimizing {
               components.port.map({ (1...65535).contains($0) }) ?? true else {
             throw PromptClientError.invalidURL
         }
-        let path = try withPromptUTF8(host.lowercased()) { host in
-            try withPromptUTF8(components.percentEncodedPath) { path in
+        let path = try RustBytes.withUTF8(host.lowercased()) { host in
+            try RustBytes.withUTF8(components.percentEncodedPath) { path in
                 try promptCoreText(aether_prompt_endpoint(scheme == "http" ? 1 : scheme == "https" ? 2 : 0, host, path))
             }
         }
@@ -112,9 +114,9 @@ public final class PromptClient: PromptOptimizing {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
-        request.httpBody = try withPromptUTF8(model) { model in
-            try withPromptUTF8(rules) { rules in
-                try withPromptUTF8(input) { input in try promptCoreData(aether_prompt_request(model, rules, input)) }
+        request.httpBody = try RustBytes.withUTF8(model) { model in
+            try RustBytes.withUTF8(rules) { rules in
+                try RustBytes.withUTF8(input) { input in try promptCoreData(aether_prompt_request(model, rules, input)) }
             }
         }
 
@@ -142,14 +144,5 @@ public final class PromptClient: PromptOptimizing {
             // Never surface a raw server response, request, key, or URLSession diagnostic.
             throw PromptClientError.network
         }
-    }
-}
-
-final class PromptRedirectBlocker: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    func urlSession(_ session: URLSession, task: URLSessionTask,
-                    willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest,
-                    completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
     }
 }

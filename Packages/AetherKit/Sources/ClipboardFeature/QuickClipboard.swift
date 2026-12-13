@@ -466,6 +466,5 @@ private func normalizedQuickClipboardSearchText(_ value: String) -> String {
 }
 
 private func withQuickText<T>(_ text: String, _ body: (AetherBytes) -> T) -> T {
-    if let result = text.utf8.withContiguousStorageIfAvailable({ body(.init(data: $0.baseAddress, length: $0.count)) }) { return result }
-    return Array(text.utf8).withUnsafeBufferPointer { body(.init(data: $0.baseAddress, length: $0.count)) }
+    RustBytes.withUTF8(text, body)
 }

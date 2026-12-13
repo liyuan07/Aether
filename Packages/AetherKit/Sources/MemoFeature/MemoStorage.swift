@@ -80,22 +80,23 @@ public final class MemoStorage {
         return (items, indices.map { items[$0] })
     }
     private func records() throws -> [MemoItem] {
-        guard core != nil else { throw MemoStorageError.unreadable }
+        let count = aether_memo_count(core)
         var items: [MemoItem] = []
-        items.reserveCapacity(aether_memo_count(core))
-        for index in 0..<aether_memo_count(core) {
+        items.reserveCapacity(count)
+        for index in 0..<count {
             var view = AetherMemoView()
             guard aether_memo_record(core, index, &view) != 0,
-                  let id = UUID(uuidString: memoText(view.id)) else { throw MemoStorageError.unreadable }
-            if view.has_calendar_timing != 0, TimeZone(identifier: memoText(view.calendar_time_zone)) == nil {
+                  let id = UUID(uuidString: RustBytes.string(from: view.id)) else { throw MemoStorageError.unreadable }
+            let timeZone = RustBytes.string(from: view.calendar_time_zone)
+            if view.has_calendar_timing != 0, TimeZone(identifier: timeZone) == nil {
                 throw MemoStorageError.unreadable
             }
-            items.append(MemoItem(id: id, title: memoText(view.title),
+            items.append(MemoItem(id: id, title: RustBytes.string(from: view.title),
                 deadline: view.has_deadline == 0 ? nil : Date(timeIntervalSince1970: view.deadline / 1000),
                 createdAt: Date(timeIntervalSince1970: view.created_at / 1000),
                 calendarTiming: view.has_calendar_timing == 0 ? nil : MemoCalendarTiming(
                     end: Date(timeIntervalSince1970: view.calendar_end / 1000), isAllDay: view.calendar_all_day != 0,
-                    timeZone: memoText(view.calendar_time_zone))))
+                    timeZone: timeZone)))
         }
         return items
     }
@@ -103,9 +104,9 @@ public final class MemoStorage {
         if let timing = item.calendarTiming, TimeZone(identifier: timing.timeZone) == nil {
             throw MemoStorageError.writeFailed
         }
-        return withMemoUTF8(item.id.uuidString) { id in
-            withMemoUTF8(item.title) { title in
-                withMemoUTF8(item.calendarTiming?.timeZone ?? "") { timeZone in
+        return RustBytes.withUTF8(item.id.uuidString) { id in
+            RustBytes.withUTF8(item.title) { title in
+                RustBytes.withUTF8(item.calendarTiming?.timeZone ?? "") { timeZone in
                     body(AetherMemoView(id: id, title: title,
                         created_at: item.createdAt.timeIntervalSince1970 * 1000,
                         deadline: (item.deadline?.timeIntervalSince1970 ?? 0) * 1000,
@@ -126,13 +127,4 @@ public final class MemoStorage {
         default: throw MemoStorageError.writeFailed
         }
     }
-}
-
-private func memoText(_ bytes: AetherBytes) -> String {
-    guard bytes.length != 0, let data = bytes.data else { return "" }
-    return String(decoding: UnsafeBufferPointer(start: data, count: bytes.length), as: UTF8.self)
-}
-private func withMemoUTF8<T>(_ text: String, _ body: (AetherBytes) -> T) -> T {
-    if let result = text.utf8.withContiguousStorageIfAvailable({ body(AetherBytes(data: $0.baseAddress, length: $0.count)) }) { return result }
-    return Array(text.utf8).withUnsafeBufferPointer { body(AetherBytes(data: $0.baseAddress, length: $0.count)) }
 }

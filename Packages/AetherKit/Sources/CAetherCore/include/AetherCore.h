@@ -595,4 +595,25 @@ uint32_t aether_quick_save_records(void *store, void *writer);
 void aether_quick_writer_destroy(void *writer);
 int32_t aether_search_documents_score(const void *query, const void *const *documents, size_t count);
 uint8_t aether_search_cache_visibility(void *cache, AetherUUID client, uint8_t visible);
+typedef struct {
+    int32_t year, month, day, weekday, hour, minute, second;
+    int64_t unix_ms;
+    uint8_t valid;
+} AetherLocalDateTime;
+typedef struct {
+    void *context;
+    AetherLocalDateTime (*local_to_unix)(void *context, int32_t year, int32_t month, int32_t day, int32_t hour, int32_t minute);
+    AetherLocalDateTime (*unix_to_local)(void *context, int64_t unix_ms);
+} AetherTimeZoneCallbacks;
+void *aether_memo_date_interpret(AetherBytes input, AetherLocalDateTime now, uint8_t allow_past,
+    const AetherTimeZoneCallbacks *tz);
+void *aether_memo_date_standardize(AetherBytes input, int64_t start_ms, int64_t end_ms,
+    uint8_t is_all_day, AetherLocalDateTime reference, uint8_t require_matching,
+    const AetherTimeZoneCallbacks *tz);
+void *aether_profile_validate(AetherBytes doc_json);
+void *aether_profile_import(AetherBytes raw_json);
+void *aether_profile_merge_dates(AetherBytes base_json, AetherBytes source_json);
+void *aether_profile_apply_reply(AetherBytes doc_json, AetherBytes reply_json);
+void *aether_profile_autofill_payload(AetherBytes doc_json);
+void *aether_profile_redact_messages(AetherBytes doc_json, AetherBytes messages_json);
 #endif

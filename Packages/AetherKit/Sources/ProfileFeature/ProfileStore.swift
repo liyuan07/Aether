@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import RustCore
 import SharedSupport
 
 @MainActor public final class ProfileStore: ObservableObject {
@@ -19,7 +20,10 @@ import SharedSupport
         self.directory = directory
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            if FileManager.default.fileExists(atPath: file.path) { document = try JSONDecoder().decode(ProfileDocument.self, from: Data(contentsOf: file)); guard document.version == 1 else { throw ProfileError.message("资料版本较新，请更新 Aether；原文件已保留。") }; try document.validate() }
+            if let data = try RustDisk.read(file) {
+                document = try JSONDecoder().decode(ProfileDocument.self, from: data)
+                try document.validate()
+            }
             _ = try git(["init", "--quiet"])
             refreshHistory()
         } catch { storageBlocked = true; message = "资料加载失败：\(error.localizedDescription)" }
@@ -74,11 +78,10 @@ import SharedSupport
         let file = directory.appendingPathComponent("profile.json")
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(value)
-        let previous = try? Data(contentsOf: file)
+        let previous = try? RustDisk.read(file)
         if previous != data {
-            if let previous { try previous.write(to: directory.appendingPathComponent("previous.json"), options: .atomic) }
-            try data.write(to: file, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            if let previous { try RustDisk.write(previous, to: directory.appendingPathComponent("previous.json"), privateFile: true) }
+            try RustDisk.write(data, to: file, privateFile: true)
         }
         _ = try runGit(directory, ["add", "--", "profile.json"])
         if !(try runGit(directory, ["diff", "--cached", "--name-only", "--", "profile.json"])).isEmpty {
@@ -89,9 +92,8 @@ import SharedSupport
     public func importFile(_ url: URL) {
         do {
             let data = try Data(contentsOf: url); let imported = try ProfileDocument.importing(data)
-            try imported.validate()
-            try data.write(to: directory.appendingPathComponent("import-\(UUID().uuidString).json"), options: .atomic)
             try commit(imported, reason: "导入资料")
+            try RustDisk.write(data, to: directory.appendingPathComponent("import-\(UUID().uuidString).json"), privateFile: true)
             message = "已导入 \(imported.sections.count) 个分类，原始文件已备份。"
         } catch { message = error.localizedDescription }
     }

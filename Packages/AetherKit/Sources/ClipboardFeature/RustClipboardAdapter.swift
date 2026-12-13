@@ -33,7 +33,7 @@ func rustClipboardContentMatches(_ lhs: ClipboardItem, _ rhs: ClipboardItem) -> 
 }
 
 func rustClipboardGroupItemsMatch(_ lhs: [ClipboardItem], _ rhs: [ClipboardItem]) -> Bool {
-    guard lhs.count == rhs.count else { return aether_clipboard_group_equal(nil, lhs.count, rhs.count) != 0 }
+    guard lhs.count == rhs.count else { return false }
     let flags: [UInt8] = zip(lhs, rhs).map { left, right in
         var flags: UInt8 = 0
         if left.type == right.type { flags |= 1 }
