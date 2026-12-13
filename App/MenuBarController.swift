@@ -11,14 +11,19 @@ import PortsFeature
 typealias ControlCenterTab = ControlCenterDestination
 
 @MainActor private final class ControlCenterNavigation: ObservableObject {
-    @Published var tab: ControlCenterTab = .overview
-    @Published var height: CGFloat = 520
+    @Published var tab: ControlCenterTab = .overview { didSet { onLayoutChange?() } }
+    @Published var overviewContentHeight: CGFloat = 290 { didSet { onLayoutChange?() } }
     @Published var width: CGFloat = AetherLayout.panelWidth
     @Published var showing = false
     @Published var tabOrder: [ControlCenterTab]
+    var onLayoutChange: (() -> Void)?
 
     init(defaults: UserDefaults = AppEnvironment.controlCenterDefaults) {
         tabOrder = ControlCenterDestination.entryOrder(saved: defaults.stringArray(forKey: "controlCenterTabOrder") ?? [])
+    }
+
+    var preferredHeight: CGFloat {
+        tab == .overview ? max(220, overviewContentHeight + 37) : 460
     }
 
     func move(_ tab: ControlCenterTab, before destination: ControlCenterTab) {
@@ -46,6 +51,15 @@ typealias ControlCenterTab = ControlCenterDestination
         popover.behavior = .transient
         popover.delegate = self
         popover.animates = true
+        navigation.onLayoutChange = { [weak self] in self?.updatePopoverSize() }
+    }
+    private func updatePopoverSize() {
+        let maxH = (item.button?.window?.screen?.visibleFrame.height ?? 700) - 50
+        let targetH = min(navigation.preferredHeight, maxH)
+        let size = NSSize(width: navigation.width, height: max(200, targetH))
+        if abs(popover.contentSize.height - size.height) > 1 || abs(popover.contentSize.width - size.width) > 1 {
+            popover.contentSize = size
+        }
     }
     func show(tab: ControlCenterTab? = nil) {
         guard let button = item.button else { return }
@@ -53,14 +67,12 @@ typealias ControlCenterTab = ControlCenterDestination
         popover.appearance = NSApp.appearance
         navigation.tab = .opening(explicit: tab)
         if startup.ready { ClipboardModule.shared.captureTarget(); ShortcutsModule.shared.captureTarget() }
-        let height = min(520, (button.window?.screen?.visibleFrame.height ?? 700) - 50)
-        let width = min(AetherLayout.panelWidth, (button.window?.screen?.visibleFrame.width ?? 348) - 24)
-        navigation.height = max(1, height)
+        let width = min(AetherLayout.panelWidth, (button.window?.screen?.visibleFrame.width ?? 352) - 24)
         navigation.width = width
         if popover.contentViewController == nil {
             popover.contentViewController = NSHostingController(rootView: ControlCenterView(startup: startup, navigation: navigation))
         }
-        popover.contentSize = NSSize(width: width, height: navigation.height)
+        updatePopoverSize()
         if popover.isShown { return }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
@@ -81,7 +93,7 @@ typealias ControlCenterTab = ControlCenterDestination
         let menu = NSMenu()
         let groups: [[(String, Selector)]] = [
             [("打开首页", #selector(openCenter)), ("剪贴板", #selector(openClipboard)),
-             ("快捷操作", #selector(openShortcuts)), ("备忘录", #selector(openMemo)), ("提示词优化", #selector(openPrompt)), ("求职资料", #selector(openProfile))],
+             ("快捷操作", #selector(openShortcuts)), ("备忘录", #selector(openMemo)), ("提示词优化", #selector(openPrompt))],
             [("设置…", #selector(openSettings))],
             [("重新启动", #selector(restart)), ("退出 Aether", #selector(quit))]
         ]
@@ -100,7 +112,6 @@ typealias ControlCenterTab = ControlCenterDestination
     @objc private func openShortcuts() { show(tab: .shortcuts) }
     @objc private func openMemo() { show(tab: .memo) }
     @objc private func openPrompt() { AppRouter.shared.send(.prompt) }
-    @objc private func openProfile() { AppRouter.shared.send(.profile) }
     @objc private func openSettings() { AppRouter.shared.send(.settings(.general)) }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func restart() {
@@ -110,6 +121,11 @@ typealias ControlCenterTab = ControlCenterDestination
         do { try helper.run(); NSApp.terminate(nil) }
         catch { let alert = NSAlert(error: error); alert.runModal() }
     }
+}
+
+private struct OverviewHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 290
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 private struct ControlCenterView: View {
@@ -128,13 +144,20 @@ private struct ControlCenterView: View {
                 case .memo: MemoModule.shared.compactPanel()
                 case .prompt: PromptModule.shared.compactPanel()
                 case .overview:
-                    ScrollView {
-                        VStack(spacing: 8) {
-                            TimerModule.shared.overview(isVisible: navigation.showing)
-                            PortsModule.shared.summary()
-                            quickLaunchDock
-                        }.padding(10)
+                    VStack(spacing: 8) {
+                        TimerModule.shared.overview(isVisible: navigation.showing)
+                        PortsModule.shared.summary()
                     }
+                    .padding(10)
+                    .background(
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: OverviewHeightKey.self, value: proxy.size.height)
+                        }
+                    )
+                    .onPreferenceChange(OverviewHeightKey.self) { height in
+                        if height > 100 { navigation.overviewContentHeight = ceil(height) }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             } else {
                 VStack(spacing: 12) {
@@ -149,7 +172,8 @@ private struct ControlCenterView: View {
         .environment(\.panelBackAction, { navigation.tab = .overview })
         .font(.system(size: 12.5))
         .controlSize(.small)
-        .frame(width: navigation.width, height: navigation.height)
+        .frame(width: navigation.width)
+        .frame(maxHeight: .infinity, alignment: .top)
         .tint(.indigo)
         .background(.regularMaterial)
         .onExitCommand { AppRouter.shared.send(.dismissPanels) }
@@ -176,14 +200,10 @@ private struct ControlCenterView: View {
                 }
             }
             .padding(2)
+            .frame(maxWidth: .infinity)
             .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius + 1, style: .continuous))
             .accessibilityLabel("功能入口，可拖动调整顺序")
 
-            Spacer(minLength: 2)
-
-            AetherIconButton("person.text.rectangle", help: "求职资料悬浮窗") {
-                AppRouter.shared.send(.profile)
-            }
             AetherIconButton("gearshape", help: "设置") {
                 AppRouter.shared.send(.settings(.general))
             }
@@ -206,7 +226,8 @@ private struct ControlCenterView: View {
                         .lineLimit(1)
                 }
             }
-            .padding(.horizontal, active ? 7.5 : 6.5)
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity)
             .frame(height: 23)
             .foregroundStyle(active ? Color.accentColor : Color.secondary)
             .background(
@@ -223,45 +244,6 @@ private struct ControlCenterView: View {
         .buttonStyle(.plain)
         .help(target == .overview ? "总览" : target.title)
         .accessibilityLabel(target == .overview ? "总览" : target.title)
-    }
-
-    private var quickLaunchDock: some View {
-        HStack(spacing: 6) {
-            dockButton(icon: "doc.on.clipboard", title: "完整剪贴板", shortcut: "⇧⌘J") {
-                AppRouter.shared.send(.clipboard)
-            }
-            dockButton(icon: "person.text.rectangle", title: "求职悬浮窗", shortcut: nil) {
-                AppRouter.shared.send(.profile)
-            }
-        }
-    }
-
-    private func dockButton(icon: String, title: String, shortcut: String?, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.tint)
-                Text(title)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                if let shortcut {
-                    AetherKeycap(shortcut)
-                } else {
-                    Image(systemName: "arrow.up.forward")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .padding(.horizontal, 9)
-            .frame(height: 32)
-            .frame(maxWidth: .infinity)
-            .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.cardRadius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: AetherTheme.cardRadius, style: .continuous).strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     private func shortTitle(_ tab: ControlCenterTab) -> String {

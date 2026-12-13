@@ -31,44 +31,43 @@ struct ClipboardSettingsView: View {
     @ObservedObject private var module = ClipboardModule.shared
 
     var body: some View {
-        SettingsContent("剪贴板", subtitle: "决定记录什么、保留多久，以及如何快速取用。") {
+        SettingsContent("剪贴板", subtitle: "管理记录策略、搜索响应、快捷唤起与面板背景。") {
             SettingsForm {
-                SettingsGroup("记录") {
-                    SettingsToggleRow("记录剪贴板历史", description: "自动保存复制的文字、图片与文件。", isOn: $monitoringEnabled)
-                    SettingsStepperRow("记录上限", display: "\(historyLimit) 条", value: $historyLimit, in: 50...20_000, step: 50)
-                    SettingsStepperRow("保留时间", display: expirationDays == 0 ? "永久保留" : "\(expirationDays) 天", value: $expirationDays, in: 0...365)
-                }
-
-
-                SettingsGroup {
-                    SettingsToggleRow("输入停顿后搜索", description: "关闭后，每次输入都立即更新结果。", isOn: $searchDebounceEnabled)
-                    SettingsStepperRow("等待时间", display: "\(searchDebounceMilliseconds) 毫秒",
-                                       value: $searchDebounceMilliseconds,
-                                       in: ClipboardSearchDebounce.supportedMilliseconds,
-                                       step: ClipboardSearchDebounce.stepMilliseconds)
-                    .disabled(!searchDebounceEnabled)
-                } header: { Text("搜索响应") }
-
-                SettingsGroup("快捷访问") {
-                    SettingsRow("打开剪贴板") {
-                        AetherKeycap("⇧⌘J")
-                        Toggle("启用剪贴板快捷键", isOn: $shortcutEnabled).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                HStack(alignment: .top, spacing: 12) {
+                    SettingsGroup("记录策略") {
+                        SettingsToggleRow("记录剪贴板历史", description: "自动保存文字、图片与文件", isOn: $monitoringEnabled)
+                        SettingsStepperRow("记录上限", display: "\(historyLimit) 条", value: $historyLimit, in: 50...20_000, step: 50)
+                        SettingsStepperRow("保留时间", display: expirationDays == 0 ? "永久" : "\(expirationDays) 天", value: $expirationDays, in: 0...365)
                     }
-                    if let error = module.hotKeyError {
-                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                    }
-                    SettingsRow("自动粘贴", description: accessibilityTrusted ? "可将选中的内容粘贴到前台应用。" : "粘贴到其他应用需要辅助功能权限。") {
-                        if accessibilityTrusted {
-                            StatusPill("已授权", color: .green, icon: "checkmark.circle.fill")
-                        } else {
-                            Button("前往授权") { AppRouter.shared.send(.settings(.permissions)) }
+                    .frame(maxWidth: .infinity)
+
+                    SettingsGroup("搜索与唤起") {
+                        SettingsToggleRow("输入停顿后搜索", isOn: $searchDebounceEnabled)
+                        SettingsStepperRow("等待时间", display: "\(searchDebounceMilliseconds) ms",
+                                           value: $searchDebounceMilliseconds,
+                                           in: ClipboardSearchDebounce.supportedMilliseconds,
+                                           step: ClipboardSearchDebounce.stepMilliseconds)
+                        .disabled(!searchDebounceEnabled)
+                        SettingsRow("打开剪贴板") {
+                            AetherKeycap("⇧⌘J")
+                            Toggle("启用剪贴板快捷键", isOn: $shortcutEnabled).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        }
+                        if let error = module.hotKeyError {
+                            Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(.orange).padding(.vertical, 4)
+                        }
+                        SettingsRow("自动粘贴") {
+                            if accessibilityTrusted {
+                                StatusPill("已授权", color: .green, icon: "checkmark.circle.fill")
+                            } else {
+                                Button("前往授权") { AppRouter.shared.send(.settings(.permissions)) }
+                            }
                         }
                     }
+                    .frame(maxWidth: .infinity)
                 }
+
                 BackgroundSettingsView()
-
             }
-
         }
         .onAppear {
             searchDebounceMilliseconds = ClipboardSearchDebounce.clamped(

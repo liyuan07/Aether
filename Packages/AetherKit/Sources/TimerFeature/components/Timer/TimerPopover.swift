@@ -394,27 +394,28 @@ private struct CustomTimerSection: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            HStack(spacing: 4) {
+            HStack(spacing: 2) {
                 DurationStepper(title: "时", value: $hours, range: 0...23)
-                Text(":").font(.system(size: 14, weight: .semibold, design: .monospaced)).foregroundStyle(.tertiary)
+                Text(":").font(.system(size: 13, weight: .bold, design: .monospaced)).foregroundStyle(.tertiary)
                 DurationStepper(title: "分", value: $minutes, range: 0...59)
-                Text(":").font(.system(size: 14, weight: .semibold, design: .monospaced)).foregroundStyle(.tertiary)
+                Text(":").font(.system(size: 13, weight: .bold, design: .monospaced)).foregroundStyle(.tertiary)
                 DurationStepper(title: "秒", value: $seconds, range: 0...59)
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .frame(height: 30)
+            .frame(maxWidth: .infinity)
             .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius, style: .continuous))
 
             Button(action: startAction) {
                 Label("开始", systemImage: "play.fill")
                     .font(.system(size: 11.5, weight: .semibold))
-                    .frame(maxHeight: .infinity)
+                    .padding(.horizontal, 6)
+                    .frame(height: 30)
             }
             .buttonStyle(.borderedProminent)
-            .controlSize(.regular)
+            .controlSize(.small)
             .disabled(totalSeconds == 0)
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

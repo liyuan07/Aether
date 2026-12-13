@@ -11,12 +11,12 @@ public enum AetherLayout {
 
 /// Settings-only metrics; changing these must not resize the menu-bar workspace.
 public enum SettingsLayout {
-    public static let pageInset: CGFloat = 16
-    public static let groupSpacing: CGFloat = 12
+    public static let pageInset: CGFloat = 18
+    public static let groupSpacing: CGFloat = 14
     public static let rowHeight: CGFloat = 34
-    public static let sidebarWidth: CGFloat = 160
-    public static let defaultSize = CGSize(width: 840, height: 560)
-    public static let minimumSize = CGSize(width: 740, height: 500)
+    public static let sidebarWidth: CGFloat = 172
+    public static let defaultSize = CGSize(width: 860, height: 580)
+    public static let minimumSize = CGSize(width: 760, height: 520)
 }
 
 /// Shared visual tokens for consistent surface, hairline, and radius language across Aether.
@@ -198,6 +198,28 @@ public struct AetherSegmentedBar<Option: Hashable & Identifiable>: View {
     }
 }
 
+/// macOS Sequoia-style colored squircle icon badge for settings sidebar & Bento cards.
+public struct SettingsIconBadge: View {
+    private let systemName: String
+    private let color: Color
+    private let size: CGFloat
+    public init(_ systemName: String, color: Color, size: CGFloat = 20) {
+        self.systemName = systemName
+        self.color = color
+        self.size = size
+    }
+    public var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: size * 0.54, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(
+                LinearGradient(colors: [color.opacity(0.88), color], startPoint: .top, endPoint: .bottom),
+                in: RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+            )
+    }
+}
+
 /// Shared compact status pill used across settings and workspaces.
 public struct StatusPill: View {
     private let text: String
@@ -331,6 +353,8 @@ public struct SettingsGroup<Content: View>: View {
                 .foregroundStyle(.secondary)
                 .padding(.leading, 3)
             VStack(alignment: .leading, spacing: 0) { content }
+                .padding(.bottom, -0.5)
+                .clipped()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12).padding(.vertical, 2)
                 .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.cardRadius, style: .continuous))

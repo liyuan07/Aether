@@ -23,67 +23,69 @@ struct SettingsView: View {
     @AppStorage("customTimerDuration", store: AppEnvironment.appDefaults) private var customTimerDuration: Double = 600
     @State private var expandedPresetID: UUID?
     @State private var showingResetConfirmation = false
+    @State private var showingEyeCareInfo = false
 
     var body: some View {
-        SettingsContent("计时与护眼", subtitle: "选择默认时长，设置工作与休息的节奏。") {
+        SettingsContent("计时与护眼", subtitle: "配置默认倒计时、常用预设与 20-20-20 护眼节奏。") {
             SettingsForm {
-                timerSettingsCard
-                eyeCareSettingsCard
+                HStack(alignment: .top, spacing: 12) {
+                    timerSettingsCard.frame(maxWidth: .infinity)
+                    eyeCareSettingsCard.frame(maxWidth: .infinity)
+                }
+                presetsSection
             }
         }
     }
 
     private var eyeCareSettingsCard: some View {
         SettingsGroup {
-            HStack(spacing: 8) {
-                Text("每工作")
+            SettingsRow("启用 20-20-20 护眼") {
+                AetherIconButton("info.circle", help: "了解 20-20-20 护眼提醒") {
+                    showingEyeCareInfo.toggle()
+                }
+                .popover(isPresented: $showingEyeCareInfo, arrowEdge: .bottom) {
+                    Text("手动开始，不在应用启动时自动计时；休息时请看向约 6 米外。本功能不能替代专业眼科检查。")
+                        .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: 260).padding(12)
+                }
+                Toggle("启用护眼提醒", isOn: $eyeCareEnabled).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }
+            SettingsRow("工作时长") {
                 EyeCareIntervalPicker(title: "工作时长", value: $eyeCareWorkDuration,
                                       range: EyeCareManager.workDurationRange, step: 300, minutes: true)
                     .disabled(!eyeCareEnabled)
-                Text("休息")
+            }
+            SettingsRow("休息时长") {
                 EyeCareIntervalPicker(title: "休息时长", value: $eyeCareRestDuration,
                                       range: EyeCareManager.restDurationRange, step: 10, minutes: false)
                     .disabled(!eyeCareEnabled)
-                Spacer(minLength: 8)
-                Toggle("启用护眼提醒", isOn: $eyeCareEnabled).labelsHidden().toggleStyle(.switch)
-            }.frame(minHeight: SettingsLayout.rowHeight)
-        } header: { Text("护眼提醒") }
-        footer: {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("手动开始，不在应用启动时自动计时；时长修改从下一阶段生效。")
-                DisclosureGroup("了解 20-20-20 护眼提醒") {
-                    Text("休息时请看向约 6 米外；本功能不能替代专业检查。若持续眼痛或明显视物模糊，请咨询眼科医生或视光专业人士。")
-                        .fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
-                }
             }
-        }
+        } header: { Text("护眼提醒") }
     }
 
     private var timerSettingsCard: some View {
         SettingsGroup("倒计时") {
-            SettingsRow("默认倒计时") {
-                HStack(spacing: 8) {
+            SettingsRow("默认时长") {
+                HStack(spacing: 4) {
                     CompactDurationPicker(title: "时", value: customHours, range: 0...23)
                     CompactDurationPicker(title: "分", value: customMinutes, range: 0...59)
                     CompactDurationPicker(title: "秒", value: customSeconds, range: 0...59)
                 }
             }
-            SettingsToggleRow("同步 macOS“时钟”", isOn: $mirrorSystemTimer)
-                .help("同时显示在系统“时钟”App 中启动的计时器。")
-            presetsCard
+            SettingsToggleRow("同步 macOS“时钟”", description: "在刘海镜像系统时钟计时器", isOn: $mirrorSystemTimer)
         }
     }
 
-    private var presetsCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("常用预设").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).padding(.top, 12)
+    private var presetsSection: some View {
+        SettingsGroup {
             if timerPresets.isEmpty {
                 ContentUnavailableView(
                     "暂无预设",
                     systemImage: "timer",
                     description: Text("添加一个常用倒计时时长")
                 )
-                .frame(maxWidth: .infinity, minHeight: 84)
+                .frame(maxWidth: .infinity, minHeight: 72)
             } else {
                 VStack(spacing: 0) {
                     ForEach($timerPresets) { $preset in
@@ -101,33 +103,34 @@ struct SettingsView: View {
 
                         if presetID != timerPresets.last?.id {
                             Divider()
-                                .padding(.leading, 32)
+                                .padding(.leading, 28)
                         }
                     }
                 }
             }
-
-            Divider()
-
-            HStack(spacing: 10) {
-                Button("添加预设", systemImage: "plus", action: addPreset)
-
+        } header: {
+            HStack {
+                Text("常用预设（\(timerPresets.count)）")
                 Spacer()
-
-                Button("恢复默认", systemImage: "arrow.counterclockwise") {
-                    showingResetConfirmation = true
-                }
-                .confirmationDialog(
-                    "恢复默认倒计时预设？",
-                    isPresented: $showingResetConfirmation,
-                    titleVisibility: .visible
-                ) {
-                    Button("恢复", role: .destructive) {
-                        expandedPresetID = nil
-                        timerPresets = TimerPreset.defaultPresets
+                Button("恢复默认") { showingResetConfirmation = true }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .confirmationDialog(
+                        "恢复默认倒计时预设？",
+                        isPresented: $showingResetConfirmation,
+                        titleVisibility: .visible
+                    ) {
+                        Button("恢复", role: .destructive) {
+                            expandedPresetID = nil
+                            timerPresets = TimerPreset.defaultPresets
+                        }
+                        Button("取消", role: .cancel) {}
                     }
-                    Button("取消", role: .cancel) {}
+                Button { addPreset() } label: {
+                    Label("添加预设", systemImage: "plus").font(.system(size: 11, weight: .medium))
                 }
+                .buttonStyle(.bordered)
             }
         }
     }

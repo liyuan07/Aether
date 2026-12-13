@@ -109,7 +109,7 @@ import MemoFeature
         }
     }
     private func route(_ route: AppRoute) {
-        if route == .profile, started { status?.hide(); settings?.hideProfile(); ProfileModule.shared.show(); return }
+        if route == .profile { ProfileModule.shared.hide(); return }
         if route == .settings(.profile), started { ProfileModule.shared.hide() }
         let plan = AppRoutePolicy.plan(for: route, ready: started)
         if plan.capture_targets != 0 {

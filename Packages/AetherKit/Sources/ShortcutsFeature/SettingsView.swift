@@ -11,70 +11,97 @@ struct ShortcutSettingsView: View {
         VStack(spacing: 0) {
             settingsHeader
             Divider()
-            List {
-                ForEach(model.rules) { rule in
-                    DisclosureGroup(isExpanded: expansion(for: rule.id)) {
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    List {
+                        ForEach(model.rules) { rule in
+                            let isSelected = model.selectedRuleID == rule.id
+                            HStack(spacing: 7) {
+                                Toggle("", isOn: Binding(
+                                    get: { model.rule(withID: rule.id)?.isEnabled ?? rule.isEnabled },
+                                    set: { enabled in
+                                        var updated = model.rule(withID: rule.id) ?? rule
+                                        updated.isEnabled = enabled
+                                        model.update(updated)
+                                    }
+                                ))
+                                .labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                                Text(rule.name)
+                                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                if !model.findings(for: rule.id).isEmpty {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(.orange)
+                                }
+                                AetherKeycap(rule.source.displayString)
+                            }
+                            .padding(.horizontal, 8)
+                            .frame(minHeight: 32)
+                            .background(
+                                isSelected ? AetherTheme.selectedFill : Color.clear,
+                                in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius, style: .continuous)
+                            )
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                model.setShortcutRecording(false)
+                                model.selectedRuleID = rule.id
+                            }
+                            .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6))
+                            .listRowSeparator(.hidden)
+                        }
+                        .onMove(perform: model.moveRules)
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+
+                    Divider()
+                    HStack(spacing: 6) {
+                        Button { _ = model.addRule() } label: {
+                            Label("添加规则", systemImage: "plus").font(.system(size: 11.5, weight: .medium))
+                        }
+                        .buttonStyle(.bordered)
+                        Spacer()
+                        Text("\(model.rules.count) 条 · 拖动排序")
+                            .font(.system(size: 10.5)).foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 34)
+                }
+                .frame(width: 276)
+
+                Divider()
+
+                if let selectedID = model.selectedRuleID,
+                   let rule = model.rule(withID: selectedID) {
+                    ScrollView {
                         RuleEditorView(
                             rule: Binding(
-                                get: { model.rule(withID: rule.id) ?? rule },
+                                get: { model.rule(withID: selectedID) ?? rule },
                                 set: { model.update($0) }
                             ),
-                            findings: model.findings(for: rule.id),
+                            findings: model.findings(for: selectedID),
                             setRecording: model.setShortcutRecording,
-                            remove: { model.removeRule(id: rule.id) }
+                            remove: { model.removeRule(id: selectedID) }
                         )
-                        .id(rule.id)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Toggle("", isOn: Binding(
-                                get: { model.rule(withID: rule.id)?.isEnabled ?? rule.isEnabled },
-                                set: { enabled in
-                                    var updated = model.rule(withID: rule.id) ?? rule
-                                    updated.isEnabled = enabled
-                                    model.update(updated)
-                                }
-                            ))
-                            .labelsHidden().toggleStyle(.switch).controlSize(.mini)
-                            Text(rule.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
-                            Spacer()
-                            if !model.findings(for: rule.id).isEmpty {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.orange)
-                            }
-                            AetherKeycap(rule.source.displayString)
-                            Image(systemName: "line.3.horizontal")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.tertiary).help("拖动调整顺序")
-                        }
-                        .frame(minHeight: SettingsLayout.rowHeight)
-                        .contentShape(Rectangle())
-                        .onTapGesture { expansion(for: rule.id).wrappedValue.toggle() }
+                        .id(selectedID)
+                        .padding(14)
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ContentUnavailableView(
+                        "选择快捷键规则",
+                        systemImage: "command",
+                        description: Text("在左侧选择一条规则以查看和编辑触发键与动作")
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .onMove(perform: model.moveRules)
             }
-            .listStyle(.inset)
-            .scrollContentBackground(.hidden)
-            HStack {
-                Button { _ = model.addRule() } label: {
-                    Label("添加快捷键", systemImage: "plus")
-                }
-                Spacer()
-                Text("拖动调整顺序").font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, SettingsLayout.pageInset).padding(.vertical, 8)
         }
-    }
-
-    private func expansion(for id: UUID) -> Binding<Bool> {
-        Binding(
-            get: { model.selectedRuleID == id },
-            set: { expanded in
-                model.setShortcutRecording(false)
-                model.selectedRuleID = expanded ? id : nil
-            }
-        )
+        .onAppear {
+            if model.selectedRuleID == nil { model.selectedRuleID = model.rules.first?.id }
+        }
     }
 
     private var settingsHeader: some View {
@@ -120,42 +147,44 @@ private struct RuleEditorView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Button("删除快捷键", role: .destructive, action: remove)
+                Text(rule.name.isEmpty ? "未命名规则" : rule.name)
+                    .font(.system(size: 14, weight: .semibold))
                 Spacer()
                 Toggle("启用", isOn: $rule.isEnabled)
-                    .toggleStyle(.switch)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 14) {
-                    SettingsField("名称") {
-                        TextField("快捷键名称", text: $rule.name)
-                            .frame(maxWidth: .infinity)
-                    }
-                    SettingsRow("触发快捷键") {
-                        ShortcutRecorderView(shortcut: $rule.source, onRecordingChanged: setRecording)
-                            .frame(width: 150, height: 28)
-                    }
-                    Text("按物理键位保存；同时按住中英键与左右修饰键时会记录物理组合。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    .toggleStyle(.switch).controlSize(.small)
+                Button(role: .destructive, action: remove) {
+                    Label("删除", systemImage: "trash")
                 }
-                .padding(6)
+                .buttonStyle(.bordered)
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 14) {
+            SettingsGroup("基本信息与触发键") {
+                SettingsField("规则名称") {
+                    TextField("快捷键名称", text: $rule.name)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: .infinity)
+                }
+                SettingsRow("触发快捷键", description: "按物理键位保存；支持中英键与左右修饰键。") {
+                    ShortcutRecorderView(shortcut: $rule.source, onRecordingChanged: setRecording)
+                        .frame(width: 150, height: 26)
+                }
+            }
+
+            SettingsGroup("执行动作") {
+                SettingsRow("动作类型") {
                     Picker("动作", selection: actionKindBinding) {
                         ForEach(ShortcutAction.Kind.allCases) { kind in
                             Text(kind.displayName).tag(kind)
                         }
                     }
+                    .labelsHidden()
                     .pickerStyle(.menu)
-
-                    Divider()
+                    .frame(width: 180)
+                }
+                VStack(alignment: .leading, spacing: 8) {
                     actionConfiguration
                 }
-                .padding(6)
+                .padding(.vertical, 8)
             }
 
             if !findings.isEmpty {
