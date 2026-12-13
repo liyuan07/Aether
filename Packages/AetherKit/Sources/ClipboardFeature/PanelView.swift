@@ -120,52 +120,32 @@ struct ClipboardPanelView: View {
     }
 
     private var header: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 18))
-                        .foregroundStyle(.red)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
                 .help("关闭")
 
                 Image(systemName: "doc.on.clipboard.fill")
-                    .font(.system(size: 20))
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(.indigo)
                 Text("剪切板管理器")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 13.5, weight: .semibold))
                 Spacer()
-
-                Button {
-                    onClose()
-                    SettingsWindowController.shared.show()
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 14, weight: .medium))
-                }
-                .buttonStyle(.plain)
-                .help("设置")
-
-                Button {
-                    store.clear(selectedTab)
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.red)
-                }
-                .buttonStyle(.plain)
-                .disabled(
-                    !panelModel.hasContent(in: selectedTab)
-                )
-                .help("清空当前分类")
 
                 Button {
                     quickClipboardPresented.toggle()
                     ClipboardPanelKeyboardRouter.shared.area = .quickClipboard
                 } label: {
                     Image(systemName: "tray.full.fill")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(.indigo)
+                        .frame(width: 24, height: 22)
+                        .background(quickClipboardPresented ? Color.indigo.opacity(0.14) : AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: 5))
                 }
                 .buttonStyle(.plain)
                 .help("常用内容")
@@ -175,70 +155,76 @@ struct ClipboardPanelView: View {
                         model: quickClipboardModel,
                         onDismiss: { quickClipboardPresented = false }
                     )
-                    .frame(width: 320, height: 480)
+                    .frame(width: 310, height: 450)
                 }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
 
-            HStack(spacing: 8) {
-                HStack(spacing: 0) {
+                Button {
+                    store.clear(selectedTab)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.red)
+                        .frame(width: 24, height: 22)
+                        .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: 5))
+                }
+                .buttonStyle(.plain)
+                .disabled(!panelModel.hasContent(in: selectedTab))
+                .help("清空当前分类")
+
+                Button {
+                    onClose()
+                    SettingsWindowController.shared.show()
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 22)
+                        .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: 5))
+                }
+                .buttonStyle(.plain)
+                .help("设置")
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 9)
+
+            HStack(spacing: 6) {
+                HStack(spacing: 2) {
                     ForEach(ClipboardTab.allCases) { tab in
                         Button {
                             selectTab(tab)
                         } label: {
-                            VStack(spacing: 7) {
-                                Text(tab.name)
-                                    .font(.system(size: 12, weight: .medium))
-                                Rectangle()
-                                    .fill(
-                                        selectedTab == tab
-                                            ? Color.primary
-                                            : Color.clear
-                                    )
-                                    .frame(height: 2)
-                            }
-                            .foregroundStyle(
-                                selectedTab == tab ? .primary : .secondary
-                            )
-                            .frame(maxWidth: .infinity)
-                            .contentShape(Rectangle())
+                            Text(tab.name)
+                                .font(.system(size: 11.5, weight: selectedTab == tab ? .semibold : .regular))
+                                .foregroundStyle(selectedTab == tab ? .primary : .secondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 4)
+                                .background(
+                                    selectedTab == tab ? AetherTheme.cardBackground : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 5)
+                                )
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
                     }
                 }
+                .padding(2)
+                .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: 7))
 
                 Button(action: toggleTabLock) {
                     Image(systemName: lockedTab == nil ? "pin" : "pin.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(
-                            lockedTab == nil ? Color.secondary : Color.blue
-                        )
-                        .frame(width: 26, height: 24)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(lockedTab == nil ? Color.secondary : Color.indigo)
+                        .frame(width: 24, height: 24)
                         .background(
                             RoundedRectangle(cornerRadius: 6)
-                                .fill(
-                                    lockedTab == nil
-                                        ? Color.clear
-                                        : Color.blue.opacity(0.12)
-                                )
+                                .fill(lockedTab == nil ? AetherTheme.subtleFill : Color.indigo.opacity(0.14))
                         )
                 }
                 .buttonStyle(.plain)
-                .help(
-                    lockedTab == nil
-                        ? "锁定当前分类"
-                        : "取消锁定并返回“全部”"
-                )
-                .accessibilityLabel(
-                    lockedTab == nil
-                        ? "锁定当前分类"
-                        : "取消锁定分类"
-                )
+                .help(lockedTab == nil ? "锁定当前分类" : "取消锁定并返回“全部”")
+                .accessibilityLabel(lockedTab == nil ? "锁定当前分类" : "取消锁定分类")
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
 
             ClipboardSearchBar(
                 onQueryChange: panelModel.updateQuery,
@@ -246,8 +232,8 @@ struct ClipboardPanelView: View {
                 onActivate: { activateSelection() },
                 onCancel: onClose
             )
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 6)
         }
         .simultaneousGesture(TapGesture().onEnded {
             ClipboardPanelKeyboardRouter.shared.area = .history

@@ -2,20 +2,40 @@ import SwiftUI
 import SharedSupport
 
 struct ProfileSettingsView: View {
-    @ObservedObject var store: ProfileStore
-    var body: some View {
-        TabView {
-            ProfileAISettingsView().tabItem { Label("AI 模型", systemImage: "sparkles") }
-            ProfileWorkspaceView(store: store).tabItem { Label("资料管理", systemImage: "person.text.rectangle") }
-        }.padding(12)
+    private enum Section: String, CaseIterable, Identifiable {
+        case ai = "AI 模型", data = "资料管理"
+        var id: String { rawValue }
+        var icon: String { self == .ai ? "sparkles" : "person.text.rectangle" }
     }
-}
-
-private struct ProfileAISettingsView: View {
+    @ObservedObject var store: ProfileStore
+    @State private var section: Section = .ai
     var body: some View {
-        SettingsContent("求职资料 AI 模型", subtitle: "补充资料与网页填写分别配置，保存后立即生效。") {
-            SettingsForm {
-                ForEach(ProfileAIUse.allCases) { use in ProfileAIServiceEditor(use: use) }
+        SettingsContent("求职资料", subtitle: "配置 AI 模型与本机求职资料库。") {
+            VStack(spacing: 0) {
+                HStack(spacing: 3) {
+                    ForEach(Section.allCases) { item in
+                        Button { section = item } label: {
+                            Label(item.rawValue, systemImage: item.icon)
+                                .font(.system(size: 12, weight: section == item ? .semibold : .regular))
+                                .frame(maxWidth: .infinity).padding(.vertical, 5)
+                                .background(section == item ? AetherTheme.cardBackground : .clear,
+                                            in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius))
+                                .foregroundStyle(section == item ? Color.primary : Color.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(3).background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: AetherTheme.cardRadius))
+                .padding(.horizontal, SettingsLayout.pageInset).padding(.vertical, 8)
+                Divider()
+                switch section {
+                case .ai:
+                    SettingsForm {
+                        ForEach(ProfileAIUse.allCases) { use in ProfileAIServiceEditor(use: use) }
+                    }
+                case .data:
+                    ProfileWorkspaceView(store: store)
+                }
             }
         }
     }

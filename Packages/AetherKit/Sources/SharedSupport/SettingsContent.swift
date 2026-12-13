@@ -2,21 +2,31 @@ import SwiftUI
 
 /// Menu-bar dimensions remain independent from settings density.
 public enum AetherLayout {
-    public static let pageInset: CGFloat = 20
-    public static let groupSpacing: CGFloat = 16
-    public static let rowHeight: CGFloat = 36
-    public static let panelInset: CGFloat = 12
-    public static let panelWidth: CGFloat = 360
+    public static let pageInset: CGFloat = 12
+    public static let groupSpacing: CGFloat = 10
+    public static let rowHeight: CGFloat = 30
+    public static let panelInset: CGFloat = 10
+    public static let panelWidth: CGFloat = 348
 }
 
 /// Settings-only metrics; changing these must not resize the menu-bar workspace.
 public enum SettingsLayout {
-    public static let pageInset: CGFloat = 24
-    public static let groupSpacing: CGFloat = 20
-    public static let rowHeight: CGFloat = 44
-    public static let sidebarWidth: CGFloat = 184
-    public static let defaultSize = CGSize(width: 880, height: 620)
-    public static let minimumSize = CGSize(width: 800, height: 560)
+    public static let pageInset: CGFloat = 16
+    public static let groupSpacing: CGFloat = 12
+    public static let rowHeight: CGFloat = 34
+    public static let sidebarWidth: CGFloat = 156
+    public static let defaultSize = CGSize(width: 820, height: 560)
+    public static let minimumSize = CGSize(width: 740, height: 500)
+}
+
+/// Shared visual tokens for consistent surface, hairline, and radius language.
+public enum AetherTheme {
+    public static let cardRadius: CGFloat = 8
+    public static let controlRadius: CGFloat = 6
+    public static let hairline = Color.primary.opacity(0.08)
+    public static let cardBorder = Color.primary.opacity(0.07)
+    public static let cardBackground = Color(nsColor: .controlBackgroundColor)
+    public static let subtleFill = Color.primary.opacity(0.04)
 }
 
 /// Feature views own their content; the application owns navigation.
@@ -31,16 +41,24 @@ public struct SettingsContent<Content: View>: View {
     }
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.system(size: 22, weight: .semibold))
-                if let subtitle { Text(subtitle).font(.system(size: 13)).foregroundStyle(.secondary) }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(title).font(.system(size: 16, weight: .semibold))
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, SettingsLayout.pageInset)
-            .padding(.top, 24).padding(.bottom, 8)
+            .padding(.top, 13)
+            .padding(.bottom, 9)
+            Divider()
             content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .font(.system(size: 14))
-        .controlSize(.regular)
+        .font(.system(size: 13))
+        .controlSize(.small)
     }
 }
 
@@ -55,7 +73,7 @@ public struct SettingsForm<Content: View>: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: SettingsLayout.groupSpacing) { content }
-                    .frame(maxWidth: 760, alignment: .leading)
+                    .frame(maxWidth: 740, alignment: .leading)
                     .padding(SettingsLayout.pageInset)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
             }
@@ -68,11 +86,11 @@ public struct SettingsForm<Content: View>: View {
 
 private struct AlignedSettingsToggleStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             configuration.label.accessibilityHidden(true)
             Spacer(minLength: 8)
             Toggle(isOn: configuration.$isOn) { configuration.label }
-                .labelsHidden().toggleStyle(.switch)
+                .labelsHidden().toggleStyle(.switch).controlSize(.small)
         }.frame(minHeight: SettingsLayout.rowHeight)
             .settingsRowSeparator()
     }
@@ -80,7 +98,7 @@ private struct AlignedSettingsToggleStyle: ToggleStyle {
 
 private struct AlignedSettingsLabelStyle: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             configuration.label
             Spacer(minLength: 8)
             configuration.content
@@ -115,21 +133,28 @@ public struct SettingsGroup<Content: View>: View {
         self.content = content()
     }
     public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            header.font(.system(size: 15, weight: .semibold)).foregroundStyle(.primary)
+        VStack(alignment: .leading, spacing: 5) {
+            header
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 2)
             VStack(alignment: .leading, spacing: 0) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16).padding(.vertical, 4)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
-            footer.font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12).padding(.vertical, 2)
+                .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.cardRadius))
+                .overlay(RoundedRectangle(cornerRadius: AetherTheme.cardRadius).strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5))
+            footer
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 2)
         }
     }
 }
 
 private extension View {
     func settingsRowSeparator() -> some View {
-        overlay(alignment: .bottom) { Color.primary.opacity(0.08).frame(height: 0.5) }
+        overlay(alignment: .bottom) { AetherTheme.hairline.frame(height: 0.5) }
     }
 }
 
@@ -143,18 +168,18 @@ public struct SettingsRow<Content: View>: View {
         self.content = content()
     }
     public var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
                 if let description {
-                    Text(description).font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(description).font(.system(size: 11)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)
             content
         }
-        .padding(.vertical, description == nil ? 0 : 10)
+        .padding(.vertical, description == nil ? 0 : 6)
         .frame(minHeight: SettingsLayout.rowHeight)
         .settingsRowSeparator()
     }
@@ -169,8 +194,8 @@ public struct SettingsField<Content: View>: View {
         self.content = content()
     }
     public var body: some View {
-        HStack(spacing: 16) {
-            Text(title).frame(width: 96, alignment: .leading)
+        HStack(spacing: 12) {
+            Text(title).font(.system(size: 12.5)).frame(width: 82, alignment: .leading)
             content.frame(maxWidth: .infinity)
         }.frame(minHeight: SettingsLayout.rowHeight).settingsRowSeparator()
     }
@@ -188,7 +213,7 @@ public struct SettingsToggleRow: View {
     }
     public var body: some View {
         SettingsRow(title, description: description) {
-            Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch)
+            Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
     }
 }
@@ -209,10 +234,33 @@ public struct SettingsStepperRow: View {
     }
     public var body: some View {
         SettingsRow(title) {
-            Text(display).monospacedDigit().foregroundStyle(.secondary)
+            Text(display).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
             Stepper(title, value: $value, in: range, step: step)
-                .labelsHidden().accessibilityValue(display)
+                .labelsHidden().controlSize(.small).accessibilityValue(display)
         }
+    }
+}
+
+/// Shared compact status pill used across settings and workspaces.
+public struct StatusPill: View {
+    private let text: String
+    private let color: Color
+    private let icon: String?
+    public init(_ text: String, color: Color = .secondary, icon: String? = nil) {
+        self.text = text
+        self.color = color
+        self.icon = icon
+    }
+    public var body: some View {
+        HStack(spacing: 4) {
+            if let icon {
+                Image(systemName: icon).font(.system(size: 9.5, weight: .semibold))
+            }
+            Text(text).font(.system(size: 10.5, weight: .medium))
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 7).padding(.vertical, 2.5)
+        .background(color.opacity(0.11), in: Capsule())
     }
 }
 
@@ -227,19 +275,24 @@ public struct PanelToolbar<Actions: View>: View {
         self.actions = actions()
     }
     public var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             if let back {
-                Button(action: back) { Image(systemName: "chevron.left").frame(width: 24, height: 24) }
-                    .help("返回首页").accessibilityLabel("返回首页")
-                    .accessibilityIdentifier("control-center.back")
+                Button(action: back) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 22, height: 22)
+                        .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: 5))
+                }
+                .help("返回首页").accessibilityLabel("返回首页")
+                .accessibilityIdentifier("control-center.back")
             }
-            Text(title).font(.system(size: 13, weight: .semibold))
-            Spacer(minLength: 8)
+            Text(title).font(.system(size: 12.5, weight: .semibold))
+            Spacer(minLength: 6)
             actions
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, AetherLayout.panelInset)
-        .frame(minHeight: 44)
+        .frame(minHeight: 34)
     }
 }
 

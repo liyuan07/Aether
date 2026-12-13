@@ -131,29 +131,31 @@ private struct AetherSettingsView: View {
     }
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(spacing: 7) {
                 Image(systemName: "square.3.layers.3d")
-                    .font(.system(size: 24, weight: .medium)).foregroundStyle(.tint)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Aether").font(.system(size: 17, weight: .semibold))
-                    Text("设置").font(.system(size: 12)).foregroundStyle(.secondary)
-                }
-            }.padding(.horizontal, 18).padding(.vertical, 24)
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(.tint)
+                Text("Aether").font(.system(size: 14, weight: .semibold))
+                Spacer(minLength: 0)
+                Text("v" + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5).padding(.vertical, 1.5)
+                    .background(AetherTheme.subtleFill, in: Capsule())
+            }.padding(.horizontal, 12).padding(.vertical, 11)
+            Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
                     navigationRow(.general, title: "启动与权限")
-                    Text("功能设置").font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary).padding(.leading, 12).padding(.top, 18).padding(.bottom, 4)
+                    Text("功能设置").font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.tertiary).padding(.leading, 8).padding(.top, 10).padding(.bottom, 2)
                     ForEach([SharedSupport.SettingsPage.clipboard, .shortcuts, .timer, .prompt, .profile]) { page in
                         navigationRow(page, title: page.title)
                     }
-                    Text("硬件").font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary).padding(.leading, 12).padding(.top, 18).padding(.bottom, 4)
+                    Text("硬件").font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.tertiary).padding(.leading, 8).padding(.top, 10).padding(.bottom, 2)
                     navigationRow(.ports, title: "端口与设备")
-                }.padding(.horizontal, 10)
+                }.padding(.horizontal, 8).padding(.vertical, 8)
             }
-            Text("版本 " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"))
-                .font(.system(size: 12)).foregroundStyle(.secondary).padding(20)
         }
         .frame(width: SettingsLayout.sidebarWidth)
         .background(.regularMaterial)
@@ -161,15 +163,15 @@ private struct AetherSettingsView: View {
     private func navigationRow(_ page: SharedSupport.SettingsPage, title: String) -> some View {
         let selected = navigation.page.navigationPage == page
         return Button { navigation.page = page } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: page == .general ? "slider.horizontal.3" : page.symbol)
-                    .font(.system(size: 16)).frame(width: 22)
-                Text(title).font(.system(size: 14, weight: selected ? .semibold : .regular))
+                    .font(.system(size: 13)).frame(width: 17)
+                Text(title).font(.system(size: 12.5, weight: selected ? .semibold : .regular))
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12).frame(minHeight: 42)
+            .padding(.horizontal, 8).frame(minHeight: 30)
             .foregroundStyle(selected ? Color.accentColor : Color.primary)
-            .background(selected ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .background(selected ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -226,9 +228,9 @@ private struct PermissionSettingsView: View {
                             purpose: "识别左右修饰键与物理中英键，显示快捷键提示。",
                             anchor: "Privacy_ListenEvent")
             SettingsRow("日历", description: "自动同步备忘录日程。") {
-                Label(calendar == .authorized ? "已授权" : "未授权",
-                      systemImage: calendar == .authorized ? "checkmark.circle.fill" : "exclamationmark.circle")
-                    .foregroundStyle(calendar == .authorized ? Color.secondary : Color.orange)
+                StatusPill(calendar == .authorized ? "已授权" : "未授权",
+                           color: calendar == .authorized ? .green : .orange,
+                           icon: calendar == .authorized ? "checkmark.circle.fill" : "exclamationmark.circle")
                 Button(calendar == .authorized ? "查看权限" : "前往授权") {
                     if calendar == .authorized { open("Privacy_Calendars") }
                     else {
@@ -259,8 +261,9 @@ private struct PermissionSettingsView: View {
     }
     private func permissionGroup(_ title: String, granted: Bool, purpose: String, anchor: String) -> some View {
         SettingsRow(title, description: purpose) {
-            Label(granted ? "已授权" : "未授权", systemImage: granted ? "checkmark.circle.fill" : "exclamationmark.circle")
-                .foregroundStyle(granted ? Color.secondary : Color.orange)
+            StatusPill(granted ? "已授权" : "未授权",
+                       color: granted ? .green : .orange,
+                       icon: granted ? "checkmark.circle.fill" : "exclamationmark.circle")
             Button(granted ? "查看权限" : "前往授权") { open(anchor) }
         }
     }

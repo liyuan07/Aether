@@ -36,14 +36,14 @@ struct SettingsView: View {
     var body: some View {
         SettingsContent("快捷操作", subtitle: "配置快捷键、应用唤醒与桌面按键。") {
             VStack(spacing: 0) {
-                HStack(spacing: 4) {
+                HStack(spacing: 3) {
                     ForEach(SettingsSection.allCases) { value in
                         Button { navigation.section = value } label: {
                             Label(value.title, systemImage: value.icon)
-                                .font(.system(size: 13, weight: navigation.section == value ? .semibold : .regular))
-                                .frame(maxWidth: .infinity).padding(.vertical, 9)
-                                .background(navigation.section == value ? Color(nsColor: .controlBackgroundColor) : .clear,
-                                            in: RoundedRectangle(cornerRadius: 7))
+                                .font(.system(size: 12, weight: navigation.section == value ? .semibold : .regular))
+                                .frame(maxWidth: .infinity).padding(.vertical, 5)
+                                .background(navigation.section == value ? AetherTheme.cardBackground : .clear,
+                                            in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius))
                                 .foregroundStyle(navigation.section == value ? Color.primary : Color.secondary)
                         }
                         .buttonStyle(.plain)
@@ -51,8 +51,8 @@ struct SettingsView: View {
                         .accessibilityAddTraits(navigation.section == value ? [.isSelected] : [])
                     }
                 }
-                .padding(4).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-                .padding(.horizontal, SettingsLayout.pageInset).padding(.vertical, 12)
+                .padding(3).background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: AetherTheme.cardRadius))
+                .padding(.horizontal, SettingsLayout.pageInset).padding(.vertical, 8)
                 switch navigation.section {
                 case .general: AppGeneralSettingsView(model: model)
                 case .applications: ApplicationShortcutSettingsView(model: model)

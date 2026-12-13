@@ -58,8 +58,16 @@ struct TimerPopover: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            HeaderView(statusText: statusText)
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                HeaderView(statusText: statusText)
+                Toggle("刘海时间", isOn: $showRealtimeClock)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .help("刘海实时时间")
+            }
 
             if timerManager.isTimerActive {
                 ActiveTimerSection(timerManager: timerManager)
@@ -79,23 +87,14 @@ struct TimerPopover: View {
             DisclosureGroup("常用预设（\(timerPresets.count)）") {
                 PresetList(presets: timerPresets, activePresetId: timerManager.activePresetId, startAction: startPreset)
                     .animation(.smooth, value: timerManager.activePresetId)
-                    .padding(.top, 6)
+                    .padding(.top, 4)
             }
-
-            Divider()
-
-            HStack {
-                Text("刘海实时时间")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Toggle("刘海实时时间", isOn: $showRealtimeClock)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-            }
+            .font(.system(size: 11.5, weight: .medium))
         }
+        .padding(9)
         .frame(maxWidth: .infinity)
+        .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.cardRadius))
+        .overlay(RoundedRectangle(cornerRadius: AetherTheme.cardRadius).strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5))
         .onAppear {
             syncCustomDuration(with: customTimerDuration)
         }

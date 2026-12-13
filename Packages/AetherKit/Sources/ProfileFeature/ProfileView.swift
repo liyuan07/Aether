@@ -18,29 +18,54 @@ public struct ProfileWorkspaceView: View {
     public init(store: ProfileStore, compact: Bool = false) { self.store = store; self.compact = compact; _selected = State(initialValue: compact ? nil : store.document.sections.first?.id) }
     public var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                if compact && selected != nil && searchQuery.isEmpty { Button { selected = nil } label: { Image(systemName: "chevron.left") }.help("返回资料目录") }
-                Label("求职资料", systemImage: "person.text.rectangle").font(.title2.bold())
+            HStack(spacing: 6) {
+                if compact && selected != nil && searchQuery.isEmpty {
+                    Button { selected = nil } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(width: 22, height: 22)
+                            .background(AetherTheme.subtleFill, in: RoundedRectangle(cornerRadius: 5))
+                    }.help("返回资料目录")
+                }
+                Label("求职资料", systemImage: "person.text.rectangle").font(.system(size: 13.5, weight: .semibold))
                 Spacer()
                 if compact {
                     Button("设置") { AppRouter.shared.send(.settings(.profile)) }
+                        .font(.system(size: 12))
                 } else {
                     Button("悬浮窗", systemImage: "rectangle.on.rectangle") { AppRouter.shared.send(.profile) }
+                        .font(.system(size: 12))
                 }
-                Button { assistant.toggle(); if compact { ProfileModule.shared.setAssistantVisible(assistant) } } label: { Image(systemName: "sparkles") }.help("AI 助手")
-            }.padding(.horizontal, 12).padding(.vertical, 10)
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Button { assistant.toggle(); if compact { ProfileModule.shared.setAssistantVisible(assistant) } } label: {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 12))
+                        .foregroundStyle(assistant ? Color.accentColor : Color.secondary)
+                        .frame(width: 22, height: 22)
+                        .background(assistant ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 5))
+                }.help("AI 助手")
+            }.padding(.horizontal, 10).padding(.vertical, 7)
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").font(.system(size: 11.5)).foregroundStyle(.secondary)
                 TextField("搜索分类、标题、字段或内容", text: $query)
-                if !query.isEmpty { Button("清除") { query = ""; searchQuery = "" } }
-            }.padding(10).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7)).padding(.horizontal, 16).padding(.bottom, 12)
+                    .font(.system(size: 12))
+                    .textFieldStyle(.plain)
+                if !query.isEmpty {
+                    Button { query = ""; searchQuery = "" } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(.tertiary)
+                    }
+                }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius))
+            .overlay(RoundedRectangle(cornerRadius: AetherTheme.controlRadius).strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5))
+            .padding(.horizontal, 10).padding(.bottom, 6)
             AutofillControls(controller: store.autofill, store: store)
             Divider()
             HStack(spacing: 0) {
-                if !compact { directory.frame(width: 210); Divider() }
+                if !compact { directory.frame(width: 174); Divider() }
                 ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
+                    LazyVStack(alignment: .leading, spacing: 6) {
                         Color.clear.frame(height: 0).id("profile.top")
                         if store.document.sections.isEmpty { ContentUnavailableView("建立你的资料库", systemImage: "tray", description: Text("导入 OpenJobAutofill JSON，或创建自定义分类。")) }
                         ForEach(visibleSectionIDs, id: \.self) { id in
@@ -49,26 +74,25 @@ public struct ProfileWorkspaceView: View {
                                 else { sectionView(sectionBinding(id)) }
                             }
                         }
-                        if !searchQuery.isEmpty && !store.document.sections.contains(where: { s in s.entries.contains { store.document.matches(searchQuery, section: s, entry: $0) } }) { Text("未找到匹配条目，试试其他关键词。").foregroundStyle(.secondary).padding() }
-                    }.padding(10)
+                        if !searchQuery.isEmpty && !store.document.sections.contains(where: { s in s.entries.contains { store.document.matches(searchQuery, section: s, entry: $0) } }) { Text("未找到匹配条目，试试其他关键词。").font(.caption).foregroundStyle(.secondary).padding(8) }
+                    }.padding(8)
                 }.id(selected ?? "all")
                 .onChange(of: searchQuery) { _, _ in proxy.scrollTo("profile.top", anchor: .top) }
                 }
-                if assistant { Divider(); assistantView.frame(width: compact ? 250 : 280) }
+                if assistant { Divider(); assistantView.frame(width: compact ? 236 : 264) }
             }
             if !compact {
             Divider()
-            HStack {
-                if !compact {
-                    Button("导入") { store.chooseImport() }.disabled(store.busy)
-                    Button("导出") { store.exportFile() }
-                }
+            HStack(spacing: 8) {
+                Button("导入") { store.chooseImport() }.disabled(store.busy)
+                Button("导出") { store.exportFile() }
                 Spacer()
-                Text("\(store.document.sections.count) 分类 · \(store.document.sections.reduce(0) { $0 + $1.entries.reduce(0) { $0 + $1.fields.count } }) 字段").font(.caption).foregroundStyle(.secondary)
-            }.padding(8)
+                Text("\(store.document.sections.count) 分类 · \(store.document.sections.reduce(0) { $0 + $1.entries.reduce(0) { $0 + $1.fields.count } }) 字段")
+                    .font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
+            }.padding(.horizontal, 10).padding(.vertical, 6)
             }
-            if !store.message.isEmpty { Text(store.message).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 8) }
-        }.tint(Color(nsColor: .controlAccentColor)).buttonStyle(.borderless).background(Color(nsColor: .windowBackgroundColor))
+            if !store.message.isEmpty { Text(store.message).font(.system(size: 11)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).padding(.bottom, 6) }
+        }.tint(.indigo).buttonStyle(.borderless).background(Color(nsColor: .windowBackgroundColor))
         .task(id: query) {
             if query.isEmpty { searchQuery = ""; return }
             do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
@@ -94,27 +118,27 @@ public struct ProfileWorkspaceView: View {
     private var directory: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("资料目录").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Text("资料目录").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                 Spacer()
-                Button { let section = ProfileSection(title: "新分类"); store.document.sections.append(section); selected = section.id; categoryName = section.title; renaming = section.id } label: { Image(systemName: "plus") }.help("新增分类")
-            }.padding(10)
+                Button { let section = ProfileSection(title: "新分类"); store.document.sections.append(section); selected = section.id; categoryName = section.title; renaming = section.id } label: { Image(systemName: "plus").font(.system(size: 11)) }.help("新增分类")
+            }.padding(.horizontal, 8).padding(.vertical, 7)
             ScrollView {
-                VStack(spacing: 2) {
-                    Button { query = ""; searchQuery = ""; selected = nil } label: { Text("全部资料").frame(maxWidth: .infinity, minHeight: 30, alignment: .leading).padding(.horizontal, 8).contentShape(Rectangle()) }.buttonStyle(.plain)
+                VStack(spacing: 1) {
+                    Button { query = ""; searchQuery = ""; selected = nil } label: { Text("全部资料").font(.system(size: 12)).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading).padding(.horizontal, 7).contentShape(Rectangle()) }.buttonStyle(.plain)
                     ForEach(store.document.sections) { section in
-                        HStack(spacing: 4) {
+                        HStack(spacing: 3) {
                             Button { query = ""; searchQuery = ""; selected = section.id } label: {
-                                HStack(spacing: 4) { Text(section.title).lineLimit(1); Spacer(minLength: 2); Text("\(section.entries.count)").font(.caption).foregroundStyle(.tertiary) }.frame(maxWidth: .infinity, minHeight: 30, alignment: .leading).contentShape(Rectangle())
+                                HStack(spacing: 4) { Text(section.title).font(.system(size: 12)).lineLimit(1); Spacer(minLength: 2); Text("\(section.entries.count)").font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.tertiary) }.frame(maxWidth: .infinity, minHeight: 26, alignment: .leading).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                             Menu {
                                 Button("修改名称") { categoryName = section.title; renaming = section.id }
                                 Button("删除分类", role: .destructive) { removeSection(section.id) }
-                            } label: { Image(systemName: "ellipsis").font(.caption).foregroundStyle(.secondary) }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Color(nsColor: .secondaryLabelColor)).fixedSize().frame(width: 18)
-                        }.padding(.horizontal, 8).padding(.vertical, 2)
-                            .background(selected == section.id ? Color(nsColor: .controlAccentColor).opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            } label: { Image(systemName: "ellipsis").font(.system(size: 10)).foregroundStyle(.secondary) }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Color(nsColor: .secondaryLabelColor)).fixedSize().frame(width: 16)
+                        }.padding(.horizontal, 7).padding(.vertical, 1)
+                            .background(selected == section.id ? Color.accentColor.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 5))
                             .contextMenu { Button("修改名称") { categoryName = section.title; renaming = section.id }; Button("删除分类", role: .destructive) { removeSection(section.id) } }
                     }
-                }.padding(.horizontal, 6)
+                }.padding(.horizontal, 5)
             }
         }.background(Color(nsColor: .textBackgroundColor))
     }
@@ -125,12 +149,20 @@ public struct ProfileWorkspaceView: View {
     private func categoryCard(_ section: ProfileSection) -> some View {
         let fields = section.entries.flatMap(\.fields).filter { !$0.value.isEmpty }
         return Button { query = ""; searchQuery = ""; selected = section.id } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack { Text(section.title).font(.headline); Spacer(); Text("\(fields.count)").font(.subheadline.bold()).padding(.horizontal, 10).padding(.vertical, 5).background(Color.primary.opacity(0.06), in: Capsule()); Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }
-                Text(fields.isEmpty ? "暂无内容 · 前往设置添加" : fields.prefix(5).map(\.label).joined(separator: "、")).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Text(section.title).font(.system(size: 12.5, weight: .semibold))
+                    Spacer()
+                    Text("\(fields.count)").font(.system(size: 10.5, weight: .semibold)).monospacedDigit()
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(AetherTheme.subtleFill, in: Capsule())
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary)
+                }
+                Text(fields.isEmpty ? "暂无内容 · 前往设置添加" : fields.prefix(5).map(\.label).joined(separator: "、"))
+                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.cardRadius))
+                .overlay(RoundedRectangle(cornerRadius: AetherTheme.cardRadius).strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5))
         }.buttonStyle(.plain)
     }
     private func sectionView(_ section: Binding<ProfileSection>) -> some View {
@@ -153,27 +185,28 @@ public struct ProfileWorkspaceView: View {
         }.disabled(store.busy)
     }
     private func entryView(_ entry: Binding<ProfileEntry>, section: Binding<ProfileSection>) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
-                if compact { ProfileCopyText(value: entry.wrappedValue.title, label: "条目标题") {}.font(.headline) }
-                else { TextField("条目标题", text: entry.title).font(.headline).textFieldStyle(.plain) }
+                if compact { ProfileCopyText(value: entry.wrappedValue.title, label: "条目标题") {}.font(.system(size: 12.5, weight: .semibold)) }
+                else { TextField("条目标题", text: entry.title).font(.system(size: 13, weight: .semibold)).textFieldStyle(.plain) }
                 Spacer(minLength: 0)
-                if !compact { Button(role: .destructive) { section.wrappedValue.entries.removeAll { $0.id == entry.wrappedValue.id } } label: { Image(systemName: "trash") } }
+                if !compact { Button(role: .destructive) { section.wrappedValue.entries.removeAll { $0.id == entry.wrappedValue.id } } label: { Image(systemName: "trash").font(.system(size: 11)) } }
             }
             if compact {
-                LazyVStack(alignment: .leading, spacing: 5) {
+                LazyVStack(alignment: .leading, spacing: 3) {
                     ForEach(entry.wrappedValue.fields.filter { !$0.value.isEmpty }) { field in
-                        HStack(alignment: .top, spacing: 10) {
-                            Text(field.label).font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 104, alignment: .leading)
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(field.label).font(.system(size: 11.5)).foregroundStyle(.secondary).frame(width: 88, alignment: .leading)
                             ProfileCopyText(value: field.value, label: field.label) {}.frame(maxWidth: .infinity, alignment: .leading)
-                        }.padding(.vertical, 3)
+                        }.padding(.vertical, 2)
                     }
                 }
             } else {
-                ProfileFieldEditor(fields: entry.fields).frame(height: min(320, CGFloat(entry.wrappedValue.fields.count * 30 + 28)))
+                ProfileFieldEditor(fields: entry.fields).frame(height: min(300, CGFloat(entry.wrappedValue.fields.count * 28 + 26)))
                 Button("添加字段", systemImage: "plus") { entry.wrappedValue.fields.append(ProfileField(label: "新字段")) }
+                    .font(.system(size: 11.5))
             }
-        }.padding(10).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.08)))
+        }.padding(8).background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.cardRadius)).overlay(RoundedRectangle(cornerRadius: AetherTheme.cardRadius).strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5))
     }
     private var assistantView: some View {
         VStack(alignment: .leading, spacing: 12) {

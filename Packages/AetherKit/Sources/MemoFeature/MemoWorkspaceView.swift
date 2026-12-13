@@ -29,7 +29,7 @@ struct MemoWorkspaceView: View {
             Divider()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
                     composer
                     draftPreview
                     if let message = model.calendarMessage {
@@ -59,7 +59,7 @@ struct MemoWorkspaceView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12).padding(.bottom, 12)
+                .padding(.horizontal, 10).padding(.vertical, 8)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -112,8 +112,9 @@ struct MemoWorkspaceView: View {
                 .disabled(model.draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("memo.add")
         }
-        .padding(6)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+        .padding(5)
+        .background(AetherTheme.cardBackground, in: RoundedRectangle(cornerRadius: AetherTheme.controlRadius))
+        .overlay(RoundedRectangle(cornerRadius: AetherTheme.controlRadius).strokeBorder(AetherTheme.cardBorder, lineWidth: 0.5))
     }
 
     @ViewBuilder
@@ -145,10 +146,11 @@ struct MemoWorkspaceView: View {
     }
 
     private func taskRow(_ item: MemoItem) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: 6) {
             Image(systemName: "line.3.horizontal")
+                .font(.system(size: 10))
                 .foregroundStyle(.tertiary)
-                .padding(.top, 3)
+                .padding(.top, 4)
                 .contentShape(Rectangle())
                 .onDrag {
                     draggingID = item.id
@@ -158,18 +160,19 @@ struct MemoWorkspaceView: View {
                 .accessibilityLabel("拖动排序")
             Button { model.complete(item) } label: {
                 Image(systemName: model.completingIDs.contains(item.id) ? "hourglass" : "circle")
-                    .font(.title3).foregroundStyle(.secondary)
+                    .font(.system(size: 14)).foregroundStyle(.secondary)
+                    .padding(.top, 1)
             }
             .buttonStyle(.plain)
             .disabled(model.completingIDs.contains(item.id))
             .help("完成并取消关联日程")
             .accessibilityLabel("完成并取消日程：\(item.title)")
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text(item.title).font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.title).font(.system(size: 12.5, weight: .medium)).fixedSize(horizontal: false, vertical: true)
                 if let schedule = model.schedule(for: item) {
                     Label(schedule.summary, systemImage: "calendar")
-                        .font(.caption2)
+                        .font(.system(size: 10.5))
                         .foregroundStyle(schedule.end < Date() ? .orange : .secondary)
                 } else if let deadline = item.deadline {
                     Label {
@@ -177,19 +180,19 @@ struct MemoWorkspaceView: View {
                     } icon: {
                         Image(systemName: "calendar")
                     }
-                    .font(.caption2)
+                    .font(.system(size: 10.5))
                     .foregroundStyle(deadline < Date() ? .orange : .secondary)
                 }
             }
             Spacer(minLength: 0)
             if model.schedule(for: item) != nil {
                 Image(systemName: model.syncedIDs.contains(item.id) ? "checkmark" : "clock")
-                    .font(.caption2).foregroundStyle(.tertiary)
+                    .font(.system(size: 10)).foregroundStyle(.tertiary)
                     .help(model.syncedIDs.contains(item.id) ? "已同步日历" : "等待同步日历")
                     .accessibilityLabel(model.syncedIDs.contains(item.id) ? "已同步日历" : "等待同步日历")
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 6)
         .background(dropTargetID == item.id ? Color.accentColor.opacity(0.08) : .clear)
         .onDrop(of: [.text], delegate: MemoDropDelegate(target: item.id, model: model,
                                                         draggingID: $draggingID, targetID: $dropTargetID))
@@ -199,7 +202,7 @@ struct MemoWorkspaceView: View {
             Button("下移") { model.move(item, by: 1) }
                 .disabled(model.sortedItems.last?.id == item.id)
         }
-        .overlay(alignment: .bottom) { Color.primary.opacity(0.1).frame(height: 0.5) }
+        .overlay(alignment: .bottom) { AetherTheme.hairline.frame(height: 0.5) }
     }
 
     private func add() {

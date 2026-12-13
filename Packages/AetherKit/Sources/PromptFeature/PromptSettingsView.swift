@@ -118,6 +118,6 @@ struct PromptSettingsView: View {
                     .accessibilityIdentifier("prompt.settings.save")
             }
 
-        }.padding(.horizontal, SettingsLayout.pageInset).padding(.vertical, 14)
+        }.padding(.horizontal, SettingsLayout.pageInset).padding(.vertical, 9)
     }
 }

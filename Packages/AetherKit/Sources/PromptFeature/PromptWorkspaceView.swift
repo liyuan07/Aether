@@ -18,7 +18,7 @@ struct PromptWorkspaceView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 10) {
+            VStack(spacing: 6) {
                 PanelToolbar("提示词优化", back: back) {
                     Button {
                         awaitingResult = false
@@ -38,13 +38,13 @@ struct PromptWorkspaceView: View {
                 }
                 .pickerStyle(.segmented).labelsHidden()
                 .accessibilityIdentifier("prompt.pages")
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 10)
             }
-            .padding(.bottom, 10)
+            .padding(.bottom, 7)
             Divider()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
                     if !model.isConfigured { configurationGuide }
                     switch page {
                     case .input: inputPage
@@ -55,11 +55,11 @@ struct PromptWorkspaceView: View {
                     serviceNote
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12).padding(.bottom, 12)
+                .padding(.horizontal, 10).padding(.vertical, 8)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
-            actions.padding(12)
+            actions.padding(8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: model.outputText) { _, _ in copied = false }

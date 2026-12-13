@@ -8,30 +8,33 @@ struct AutofillControls: View {
     @State private var help = false
     @State private var configurationError = ""
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Button { expanded.toggle() } label: { Label("网页填写", systemImage: "\(expanded ? "chevron.down" : "chevron.right")") }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Button { expanded.toggle() } label: {
+                    Label("网页填写", systemImage: expanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
                 Spacer()
-                if controller.busy { ProgressView().controlSize(.small); Button("停止") { controller.cancel() } }
+                if controller.busy { ProgressView().controlSize(.mini); Button("停止") { controller.cancel() }.font(.system(size: 11)) }
             }
             if expanded {
-                HStack {
-                    Picker("浏览器", selection: $controller.browser) { ForEach(AutofillBrowser.allCases) { Text($0.rawValue).tag($0) } }.labelsHidden().frame(maxWidth: 170)
-                    Button("选择当前页面") { controller.selectTarget() }
+                HStack(spacing: 6) {
+                    Picker("浏览器", selection: $controller.browser) { ForEach(AutofillBrowser.allCases) { Text($0.rawValue).tag($0) } }.labelsHidden().controlSize(.small).frame(maxWidth: 148)
+                    Button("选择当前页面") { controller.selectTarget() }.controlSize(.small)
                     Spacer(minLength: 0)
                     Button { help = true } label: { Image(systemName: "questionmark.circle") }.help("浏览器权限与使用说明")
                 }.disabled(controller.busy)
-                Text(controller.targetTitle).font(.caption).lineLimit(2).textSelection(.enabled)
-                HStack {
-                    Toggle("AI 填写", isOn: $controller.useAI).toggleStyle(.checkbox).disabled(controller.busy)
+                Text(controller.targetTitle).font(.system(size: 11)).lineLimit(1).textSelection(.enabled)
+                HStack(spacing: 6) {
+                    Toggle("AI 填写", isOn: $controller.useAI).toggleStyle(.checkbox).controlSize(.small).disabled(controller.busy)
                     Spacer()
-                    Button("清除标记") { controller.clearMarks() }.disabled(controller.busy)
-                    Button("开始填写") { start() }.buttonStyle(.borderedProminent).disabled(controller.busy || store.busy)
+                    Button("清除标记") { controller.clearMarks() }.controlSize(.small).disabled(controller.busy)
+                    Button("开始填写") { start() }.buttonStyle(.borderedProminent).controlSize(.small).disabled(controller.busy || store.busy)
                 }
                 if controller.busy { ProgressView(value: Double(controller.progress), total: 100) }
-                Text(configurationError.isEmpty ? controller.status : configurationError).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(configurationError.isEmpty ? controller.status : configurationError).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-        }.padding(.horizontal, 14).padding(.vertical, 8)
+        }.padding(.horizontal, 10).padding(.vertical, 5)
         .sheet(isPresented: $help) {
             VStack(alignment: .leading, spacing: 14) {
                 Text("网页填写").font(.title2.bold())

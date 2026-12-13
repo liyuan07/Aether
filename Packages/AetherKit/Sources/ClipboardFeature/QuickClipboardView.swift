@@ -97,7 +97,8 @@ struct QuickClipboardPopoverView: View {
                 undoBar
             }
         }
-        .background(Color.indigo.opacity(0.065))
+        .background(.regularMaterial)
+        .tint(.indigo)
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded(activateKeyboardArea))
         .onAppear {
